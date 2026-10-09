@@ -184,7 +184,7 @@ def run_server(host: str = "127.0.0.1", port: int = 8000,
     DB_PATH = db_path
     init_db(db_path).close()
     srv = make_server(host, port)
-    print(f"teman-kerja serving on http://{host}:{srv.server_address[1]}")
+    print(f"Teman Kerja server running at http://{host}:{srv.server_address[1]} (Press Ctrl+C to stop)", flush=True)
     srv.serve_forever()
 
 
