@@ -1,0 +1,155 @@
+"""Teman Kerja chat API over stdlib HTTP (no third-party deps).
+
+ponytail: stdlib ThreadingHTTPServer is the ceiling for this slice; upgrade
+path to FastAPI + Uvicorn when OpenAPI specs / async router needed.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
+
+from app.db import DEFAULT_DB_PATH, get_db, init_db
+from app.rag import generate_grounded_answer
+from app.retriever import search_law
+
+DB_PATH = DEFAULT_DB_PATH
+_ANON = "anonymous"
+
+
+class ApiHandler(BaseHTTPRequestHandler):
+    server_version = "TemanKerja/0.1"
+
+    def log_message(self, *args):  # keep test output clean
+        pass
+
+    # -- helpers ---------------------------------------------------------
+    def _cors(self):
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+
+    def _send(self, code: int, obj) -> None:
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self._cors()
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _path(self) -> tuple[str, dict]:
+        parts = urlsplit(self.path)
+        p = parts.path
+        if p != "/":
+            p = p.rstrip("/")
+        return p, parse_qs(parts.query)
+
+    # -- routing ---------------------------------------------------------
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self._cors()
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_GET(self):
+        path, qs = self._path()
+        if path == "/api/v1/health":
+            return self._send(200, {"status": "ok", "app": "teman-kerja"})
+        if path == "/api/v1/laws/search":
+            q = qs.get("q", [""])[0]
+            return self._send(200, search_law(q, limit=5, db_path=DB_PATH))
+        if path == "/api/v1/laws":
+            conn = get_db(DB_PATH)
+            try:
+                rows = conn.execute(
+                    "SELECT id, title, type, number, year, official_url, status"
+                    " FROM legal_documents ORDER BY year, number").fetchall()
+                return self._send(200, [dict(r) for r in rows])
+            finally:
+                conn.close()
+        if path.startswith("/api/v1/sessions/"):
+            sid = path[len("/api/v1/sessions/"):]
+            if not sid or "/" in sid:
+                return self._send(404, {"error": "not_found"})
+            conn = get_db(DB_PATH)
+            try:
+                if not conn.execute("SELECT id FROM sessions WHERE id = ?",
+                                    (sid,)).fetchone():
+                    return self._send(404, {"error": "session_not_found"})
+                msgs = conn.execute(
+                    "SELECT id, role, content, citations, created_at FROM messages"
+                    " WHERE session_id = ? ORDER BY created_at, rowid",
+                    (sid,)).fetchall()
+            finally:
+                conn.close()
+            out = []
+            for m in msgs:
+                try:
+                    cit = json.loads(m["citations"]) if m["citations"] else None
+                except ValueError:
+                    cit = None
+                out.append({"id": m["id"], "role": m["role"], "content": m["content"],
+                            "citations": cit, "created_at": m["created_at"]})
+            return self._send(200, {"session_id": sid, "messages": out})
+        return self._send(404, {"error": "not_found"})
+
+    def do_POST(self):
+        path, _ = self._path()
+        if path != "/api/v1/chat":
+            return self._send(404, {"error": "not_found"})
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        try:
+            payload = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+        except (ValueError, UnicodeDecodeError):
+            return self._send(400, {"error": "invalid_json"})
+        message = payload.get("message")
+        if not isinstance(message, str) or not message.strip():
+            return self._send(400, {"error": "message_required"})
+        sid = payload.get("session_id") or str(uuid.uuid4())
+        conn = get_db(DB_PATH)
+        try:
+            with conn:
+                if not conn.execute("SELECT id FROM sessions WHERE id = ?",
+                                    (sid,)).fetchone():
+                    conn.execute("INSERT INTO sessions (id, user_id) VALUES (?, ?)",
+                                 (sid, _ANON))
+                history = [{"role": r["role"], "content": r["content"]}
+                           for r in conn.execute(
+                               "SELECT role, content FROM messages WHERE session_id = ?"
+                               " ORDER BY created_at, rowid", (sid,))]
+                conn.execute("INSERT INTO messages (id, session_id, role, content)"
+                             " VALUES (?, ?, 'user', ?)",
+                             (str(uuid.uuid4()), sid, message))
+            ans = generate_grounded_answer(message, history=history, db_path=DB_PATH)
+            with conn:
+                conn.execute("INSERT INTO messages (id, session_id, role, content, citations)"
+                             " VALUES (?, ?, 'assistant', ?, ?)",
+                             (str(uuid.uuid4()), sid, ans["assistant_message"],
+                              json.dumps(ans["citations"], ensure_ascii=False)))
+        finally:
+            conn.close()
+        return self._send(200, {"session_id": sid, **ans})
+
+
+def make_server(host: str = "127.0.0.1", port: int = 8000) -> ThreadingHTTPServer:
+    return ThreadingHTTPServer((host, port), ApiHandler)
+
+
+def run_server(host: str = "127.0.0.1", port: int = 8000,
+               db_path: str = DEFAULT_DB_PATH) -> None:
+    global DB_PATH
+    DB_PATH = db_path
+    init_db(db_path).close()
+    srv = make_server(host, port)
+    print(f"teman-kerja serving on http://{host}:{srv.server_address[1]}")
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    run_server()
