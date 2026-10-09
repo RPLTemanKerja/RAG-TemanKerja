@@ -1,8 +1,40 @@
 # HANDOFF — Chatbot RAG Ketenagakerjaan
 
-> **Status:** Dokumen konteks dan rancangan awal, **bukan bukti fitur sudah dibangun**.  
-> **Tanggal konteks:** 9 Oktober 2026.  
-> **Sumber baseline:** `Proyek RPL (1).md` — *Dokumentasi Proyek Perangkat Lunak*, RPL-Kelompok 2-2026, revisi 2.0 (salin/rujuk berkas tersebut dari repository; sesuaikan path jika berbeda).
+> **Status:** Vertical Slice Selesai & Teruji (P0 - P4 MVP dasar).
+> **Tanggal konteks:** 9 Oktober 2026.
+> **Vertical slice verified:** 9 Oktober 2026 — 5 milestone selesai, tests 1–5 PASS.
+
+## 0. Vertical Slice Selesai & Teruji (9 Okt 2026)
+
+5 milestone (P0–P4 MVP dasar), 8 commits (`fa98134` → `51e43a9`):
+
+1. **P0/P1 Corpus** — SQLite + FTS5, seed PP 35/2021 (11 chunks): `app/db.py`, `scripts/seed_corpus.py`, `data/seeds/pp_35_2021.json`.
+2. **P2 Retrieval** — FTS5 BM25 + query sanitizer: `app/retriever.py` (endpoints `GET /api/v1/laws`, `/api/v1/laws/search`).
+3. **P3 Grounded QA** — backend citation reconciliation `[CITED_CHUNKS:]`, honest fallback tanpa sitasi palsu: `app/rag.py`.
+4. **P4 Chat & privacy** — guest-first session (UUID, `user_id=anonymous`), history per-session: `app/server.py` (`POST /api/v1/chat`, `GET /api/v1/sessions/:id`).
+5. **P4 UI** — single-page chat + katalog regulasi, `localStorage tk_sid`: `app/static/index.html`.
+
+Test verification (run `python3 tests/test_stepN.py`, semua exit 0):
+| Test | Hasil |
+|---|---|
+| 1. seed + FTS search (pesar, kompensasi PKWT, SP3) | PASS |
+| 2. retriever BM25 (out-of-scope → kosong, noisy → Pasal 52) | PASS |
+| 3. RAG (fallback, anti citation-tampering, e2e) | PASS |
+| 4. API chat, history, validasi empty, 404 | PASS |
+| 5. static UI serving + API regression | PASS |
+
+Closed decisions:
+- **D-001 Guest-first UUID localStorage** — tanpa login; `tk_sid` di browser, `sessions.user_id='anonymous'`.
+- **D-002 Honest fallback tanpa fake citations** — bukti lemah → `insufficient_evidence` + saran LBH/serikat, sitasi tak dikenal ditolak.
+- **D-003 Public read-only regulation search** — `GET /api/v1/laws/search` publik; belum ada admin CRUD (P5 next).
+
+Cara menjalankan:
+```
+python3 scripts/seed_corpus.py
+python3 app/server.py
+# buka http://127.0.0.1:8000 di browser
+```
+Stack: stdlib only (sqlite3, ThreadingHTTPServer); LLM via `nine-api` CLI (`ag/gemini-3.8-flash-high`). Next: P5 admin corpus CRUD + auth, P6 draf aduan/ringkasan LBH, P7 evaluasi metrik.
 
 ## 1. Ringkasan dan tujuan
 
