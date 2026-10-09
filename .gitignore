@@ -26,6 +26,8 @@ chroma_db/
 vector_store/
 uploads/
 data/
+!data/seeds/
+!data/seeds/**
 
 # OS & IDE
 .DS_Store
