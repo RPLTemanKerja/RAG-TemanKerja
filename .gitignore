@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+*.egg-info/
+
+# Environments & secrets
+.env
+.env.*
+!.env.example
+
+# Node/Frontend
+node_modules/
+dist/
+.next/
+build/
+
+# Database / vector stores / local dumps
+*.sqlite3
+*.db
+chroma_db/
+vector_store/
+uploads/
+data/
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Local tool outputs
+graphify-out/
