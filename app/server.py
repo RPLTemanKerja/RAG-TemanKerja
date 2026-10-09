@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from app.db import DEFAULT_DB_PATH, get_db, init_db
@@ -17,6 +18,11 @@ from app.retriever import search_law
 
 DB_PATH = DEFAULT_DB_PATH
 _ANON = "anonymous"
+_STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+_MIME = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
+         ".js": "application/javascript; charset=utf-8", ".json": "application/json; charset=utf-8",
+         ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon"}
 
 
 class ApiHandler(BaseHTTPRequestHandler):
@@ -47,6 +53,25 @@ class ApiHandler(BaseHTTPRequestHandler):
             p = p.rstrip("/")
         return p, parse_qs(parts.query)
 
+    def _serve_static(self, rel: str) -> bool:
+        target = (_STATIC_DIR / rel).resolve() if rel else None
+        if not rel or target is None or _STATIC_DIR not in target.parents \
+                and target != _STATIC_DIR:
+            return False
+        if target.is_dir():
+            target = target / "index.html"
+        if not target.is_file():
+            return False
+        body = target.read_bytes()
+        self.send_response(200)
+        self._cors()
+        self.send_header("Content-Type",
+                         _MIME.get(target.suffix.lower(), "application/octet-stream"))
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+        return True
+
     # -- routing ---------------------------------------------------------
     def do_OPTIONS(self):
         self.send_response(204)
@@ -56,6 +81,15 @@ class ApiHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path, qs = self._path()
+        if path in ("", "/", "/index.html"):
+            if self._serve_static("index.html"):
+                return
+            return self._send(404, {"error": "not_found"})
+        if path == "/static" or path.startswith("/static/"):
+            rel = path[len("/static/"):] if path.startswith("/static/") else "index.html"
+            if self._serve_static(rel or "index.html"):
+                return
+            return self._send(404, {"error": "not_found"})
         if path == "/api/v1/health":
             return self._send(200, {"status": "ok", "app": "teman-kerja"})
         if path == "/api/v1/laws/search":
