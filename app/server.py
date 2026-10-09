@@ -7,9 +7,12 @@ path to FastAPI + Uvicorn when OpenAPI specs / async router needed.
 from __future__ import annotations
 
 import json
+import sys
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+# Add project root to sys.path so direct execution `python3 app/server.py` works
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from urllib.parse import parse_qs, urlsplit
 
 from app.db import DEFAULT_DB_PATH, get_db, init_db
