@@ -32,8 +32,8 @@ def check(conn, query, expect_article=None):
 def main() -> None:
     with TemporaryDirectory() as tmp:
         n_docs, n_chunks = seed_corpus.seed(str(Path(tmp) / "test.db"))
-        assert n_docs == 1, f"expected 1 document, got {n_docs}"
-        assert n_chunks >= 11, f"expected >=11 chunks, got {n_chunks}"
+        assert n_docs == 2, f"expected 2 documents, got {n_docs}"
+        assert n_chunks >= 30, f"expected >=30 chunks, got {n_chunks}"
         conn = get_db(str(Path(tmp) / "test.db"))
         assert conn.execute("SELECT COUNT(*) FROM legal_chunks").fetchone()[0] == n_chunks
         print("pesangon ->", check(conn, "pesangon", "Pasal 40"))

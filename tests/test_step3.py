@@ -3,46 +3,74 @@
 Usage: python3 tests/test_step3.py  (exit code 0 on success)
 """
 
+import os
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
 
+import seed_corpus  # noqa: E402
 from app.rag import generate_grounded_answer  # noqa: E402
 
-DB = str(ROOT / "data" / "teman_kerja.db")
+QUESTION = "Saya di-PHK masa kerja 3 tahun apakah dapat pesangon?"
+PESANGON_IDS = {"pp35-2021-pasal-40", "uu6-2023-pasal-156"}
 
 
 def main() -> None:
-    def _boom(prompt, model="x"):
-        raise AssertionError("LLM must NOT be invoked on insufficient evidence")
-    r = generate_grounded_answer("resep nasi goreng", db_path=DB, llm_fn=_boom)
-    assert r["answer_kind"] == "insufficient_evidence", r
-    assert r["citations"] == [], r
-    assert "serikat pekerja atau LBH" in r["assistant_message"], r
-    assert r["needs_clarification"] is False
-    print("1) out-of-scope fallback ok")
+    with TemporaryDirectory() as tmp:
+        db = str(Path(tmp) / "fixture.db")
+        assert seed_corpus.seed(db) == (2, 30)
 
-    fake = ("Ringkasan Masalah: PHK.\nDasar Hukum Resmi: Pasal 40.\n"
-            "Langkah Konkret: cek surat.\n[CITED_CHUNKS: pp35-2021-pasal-40, fake-pasal-999]")
-    r = generate_grounded_answer("Saya di-PHK masa kerja 3 tahun apakah dapat pesangon?",
-                                 db_path=DB, llm_fn=lambda p: fake)
-    ids = [c["chunk_id"] for c in r["citations"]]
-    assert "fake-pasal-999" not in ids, ids
-    assert "pp35-2021-pasal-40" in ids, ids
-    assert all(c["verified_in_corpus"] is True for c in r["citations"]), r
-    assert "[CITED_CHUNKS" not in r["assistant_message"], r
-    assert r["answer_kind"] == "grounded_answer"
-    print("2) citation tampering rejected ->", ids)
+        def _boom(prompt, model="x"):
+            raise AssertionError("LLM must NOT be invoked on insufficient evidence")
 
-    r = generate_grounded_answer("Saya di-PHK masa kerja 3 tahun apakah dapat pesangon?",
-                                 db_path=DB)
-    assert r["answer_kind"] == "grounded_answer", r["answer_kind"]
-    ids = [c["chunk_id"] for c in r["citations"]]
-    assert "pp35-2021-pasal-40" in ids, ids
-    assert len(r["assistant_message"]) > 50, "empty explanation"
-    print("3) live e2e ok ->", ids)
+        r = generate_grounded_answer("resep nasi goreng", db_path=db, llm_fn=_boom)
+        assert r["answer_kind"] == "insufficient_evidence", r
+        assert r["citations"] == [], r
+        assert "serikat pekerja atau LBH" in r["assistant_message"], r
+        assert r["needs_clarification"] is False
+        print("1) out-of-scope fallback ok")
+
+        def _grounded(prompt, model="x"):
+            assert all(f"[ID: {chunk_id}]" in prompt for chunk_id in PESANGON_IDS), prompt
+            return ("Ringkasan Masalah: PHK dan pesangon.\n"
+                    "Dasar Hukum Resmi: Dua sumber pesangon tersedia.\n"
+                    "Langkah Konkret: Periksa surat dan masa kerja.\n"
+                    "[CITED_CHUNKS: pp35-2021-pasal-40, uu6-2023-pasal-156]")
+
+        r = generate_grounded_answer(QUESTION, db_path=db, llm_fn=_grounded)
+        ids = [c["chunk_id"] for c in r["citations"]]
+        assert r["answer_kind"] == "grounded_answer", r
+        assert PESANGON_IDS <= set(ids), ids
+        assert all(c["verified_in_corpus"] is True for c in r["citations"]), r
+        assert "[CITED_CHUNKS" not in r["assistant_message"], r
+        print("2) deterministic e2e ->", ids)
+
+        fake = ("Ringkasan Masalah: PHK.\nDasar Hukum Resmi: Pasal 40.\n"
+                "Langkah Konkret: cek surat.\n[CITED_CHUNKS: pp35-2021-pasal-40, fake-pasal-999]")
+        r = generate_grounded_answer(QUESTION, db_path=db, llm_fn=lambda p: fake)
+        ids = [c["chunk_id"] for c in r["citations"]]
+        assert "fake-pasal-999" not in ids, ids
+        assert "pp35-2021-pasal-40" in ids, ids
+        assert all(c["verified_in_corpus"] is True for c in r["citations"]), r
+        assert "[CITED_CHUNKS" not in r["assistant_message"], r
+        assert r["answer_kind"] == "grounded_answer"
+        print("3) citation tampering rejected ->", ids)
+
+        unavailable = lambda p: '{"status": "provider_unavailable"}'
+        r = generate_grounded_answer(QUESTION, db_path=db, llm_fn=unavailable)
+        assert r["answer_kind"] == "insufficient_evidence", r
+        assert r["citations"] == [], r
+        print("4) unavailable provider fallback ok")
+
+        if os.getenv("LIVE_PROVIDER_SMOKE") == "1":
+            r = generate_grounded_answer(QUESTION, db_path=db)
+            print("5) live smoke ->", r["answer_kind"])
+        else:
+            print("5) live smoke SKIP (set LIVE_PROVIDER_SMOKE=1)")
     print("STEP 3 VERIFICATION: PASS")
 
 

@@ -6,10 +6,10 @@ Bangun aplikasi web **Chatbot RAG Ketenagakerjaan** untuk membantu pekerja memah
 
 ## Read first — prioritas konteks
 
-1. `handoff.md` — konteks diskusi, status, keputusan, dan konflik requirement.
-2. `docs/IMPLEMENTATION_PLAN.md` — tahapan kerja dan acceptance criteria.
-3. `docs/RAG_ARCHITECTURE.md` — desain komponen, aliran data, keamanan dan retrieval.
-4. `docs/REQUIREMENTS_AND_DECISIONS.md` — peta requirement, usulan, keputusan yang belum disetujui.
+1. `HANDOFF.md` — konteks diskusi, status, keputusan, dan konflik requirement (diperbarui berkala via skill `/handoff`).
+2. `IMPLEMENTATION_PLAN.md` (atau `docs/IMPLEMENTATION_PLAN.md`) — tahapan kerja dan acceptance criteria.
+3. `RAG_ARCHITECTURE.md` (atau `docs/RAG_ARCHITECTURE.md`) — desain komponen, aliran data, keamanan dan retrieval.
+4. `REQUIREMENTS_AND_DECISIONS.md` (atau `docs/REQUIREMENTS_AND_DECISIONS.md`) — peta requirement, usulan, keputusan yang belum disetujui.
 5. Dokumen sumber RPL (`Proyek RPL (1).md` atau path aktualnya), bila ada di repo.
 6. README, manifest dependency, struktur source, migration, konfigurasi, dan test aktual.
 
@@ -74,7 +74,7 @@ Untuk tugas coding:
 3. Implementasi perubahan terfokus.
 4. Jalankan formatter/linter/tests yang tersedia dan relevan; jika tak tersedia, sebutkan.
 5. Laporkan file diubah, hasil test, risiko, dan next step. Jangan menyatakan sukses tanpa verifikasi.
-6. Perbarui `handoff.md` hanya ketika ada **keputusan atau progres nyata**; catat tanggal, evidence, dan hal terbuka. Ubah plan jika milestone betul-betul berubah.
+6. Perbarui `HANDOFF.md` hanya ketika ada **keputusan atau progres nyata**; catat tanggal, evidence, dan hal terbuka. Ubah plan jika milestone betul-betul berubah.
 
 ### Jangan lakukan tanpa permintaan eksplisit
 

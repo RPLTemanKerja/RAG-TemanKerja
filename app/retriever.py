@@ -37,7 +37,8 @@ def _run(conn: sqlite3.Connection, fts_q: str, limit: int) -> list[dict]:
 
 
 def search_law(query: str, limit: int = 5, db_path: str = DEFAULT_DB_PATH) -> list[dict]:
-    tokens = sanitize(query or "")
+    tokens = [replacement for token in sanitize(query or "")
+              for replacement in (("upah", "minimum", "provinsi") if token == "ump" else (token,))]
     if not tokens:
         return []
     conn = get_db(db_path)

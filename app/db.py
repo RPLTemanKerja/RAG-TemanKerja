@@ -7,6 +7,7 @@ a single file or needs embedding search.
 
 from __future__ import annotations
 
+import secrets
 import sqlite3
 from pathlib import Path
 
@@ -38,6 +39,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
     complaint_state TEXT NOT NULL DEFAULT '{}',
+    token TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS messages (
@@ -62,4 +64,29 @@ def init_db(db_path: str = DEFAULT_DB_PATH) -> sqlite3.Connection:
     Path(db_path).parent.mkdir(parents=True, exist_ok=True)
     conn = get_db(db_path)
     conn.executescript(SCHEMA)
+    if "token" not in {row[1] for row in conn.execute("PRAGMA table_info(sessions)")}:
+        conn.execute("ALTER TABLE sessions ADD COLUMN token TEXT")
     return conn
+
+
+def create_session(db_path: str = DEFAULT_DB_PATH, session_id: str | None = None,
+                   token: str | None = None) -> tuple[str, str]:
+    session_id = session_id or secrets.token_hex(16)
+    token = token or secrets.token_hex(16)
+    conn = init_db(db_path)
+    try:
+        with conn:
+            conn.execute("INSERT INTO sessions (id, user_id, token) VALUES (?, ?, ?)",
+                         (session_id, "anonymous", token))
+        return session_id, token
+    finally:
+        conn.close()
+
+
+def verify_session_token(db_path: str, session_id: str, token: str | None) -> bool:
+    conn = get_db(db_path)
+    try:
+        row = conn.execute("SELECT token FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        return bool(row) and (row["token"] is None or secrets.compare_digest(row["token"], token or ""))
+    finally:
+        conn.close()

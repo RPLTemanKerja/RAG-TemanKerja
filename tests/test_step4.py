@@ -18,10 +18,11 @@ import app.server as srv  # noqa: E402
 from scripts.seed_corpus import seed  # noqa: E402
 
 
-def req(conn, method, path, body=None):
+def req(conn, method, path, body=None, headers=None):
     data = json.dumps(body).encode() if body is not None else None
-    conn.request(method, path, body=data,
-                 headers={"Content-Type": "application/json"} if data else {})
+    req_headers = {"Content-Type": "application/json"} if data else {}
+    req_headers.update(headers or {})
+    conn.request(method, path, body=data, headers=req_headers)
     r = conn.getresponse()
     raw = r.read().decode()
     try:
@@ -72,12 +73,13 @@ def main() -> None:
     s, _, b = req(c, "POST", "/api/v1/chat",
                   {"message": "Saya di-PHK, apakah dapat pesangon?"})
     assert s == 200, (s, b)
-    assert b.get("session_id") and b.get("citations"), b
+    assert b.get("session_id") and b.get("session_token") and b.get("citations"), b
     assert b["answer_kind"] == "grounded_answer"
-    sid = b["session_id"]
+    sid, token = b["session_id"], b["session_token"]
     print("4) chat ok ->", sid)
 
-    s, _, b = req(conn(), "GET", f"/api/v1/sessions/{sid}")
+    s, _, b = req(conn(), "GET", f"/api/v1/sessions/{sid}",
+                  headers={"X-Session-Token": token})
     assert s == 200, (s, b)
     roles = [m["role"] for m in b["messages"]]
     assert roles == ["user", "assistant"], roles

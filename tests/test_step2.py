@@ -5,52 +5,70 @@ Usage: python3 tests/test_step2.py  (exit code 0 on success)
 
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
 
+import seed_corpus  # noqa: E402
 from app.retriever import search_law  # noqa: E402
-
-DB = str(ROOT / "data" / "teman_kerja.db")
 
 
 def articles(rows):
     return [r["article"] for r in rows]
 
 
+def ids(rows):
+    return [r["chunk_id"] for r in rows]
+
+
 def main() -> None:
-    r = search_law("pesangon masa kerja 3 tahun", db_path=DB)
-    assert r, "a) no results for pesangon query"
-    assert r[0]["article"] == "Pasal 40", f"a) top={articles(r)}"
-    print("a) pesangon ->", articles(r))
+    with TemporaryDirectory() as tmp:
+        db = str(Path(tmp) / "fixture.db")
+        assert seed_corpus.seed(db) == (2, 30)
 
-    r = search_law("kontrak habis uang kompensasi", db_path=DB)
-    assert r, "b) no results for kompensasi query"
-    assert articles(r)[0] in ("Pasal 15", "Pasal 16"), f"b) top={articles(r)}"
-    print("b) kompensasi ->", articles(r))
+        r = search_law("pesangon masa kerja 3 tahun", db_path=db)
+        assert r, "a) no results for pesangon query"
+        # Pesangon diatur di dua sumber yang sama-sama valid: Pasal 156 UU 6/2023
+        # (induk) dan Pasal 40 PP 35/2021 (pelaksana). Keduanya harus di top-2.
+        assert r[0]["article"] in ("Pasal 40", "Pasal 156"), f"a) top={articles(r)}"
+        assert {"Pasal 40", "Pasal 156"} <= set(articles(r)[:2]), f"a) top2={articles(r)}"
+        print("a) pesangon ->", articles(r))
 
-    r = search_law("SP3 langsung phk surat peringatan", db_path=DB)
-    assert r, "c) no results for SP3 query"
-    assert r[0]["article"] == "Pasal 52", f"c) top={articles(r)}"
-    print("c) SP3 ->", articles(r))
+        for query in ("UMP", "ump", "UMP?"):
+            r = search_law(query, db_path=db)
+            assert ids(r[:1]) == ["uu6-2023-pasal-88c"], f"b) {query} -> {ids(r)}"
+            print(f"b) {query} ->", ids(r[:1]))
 
-    r = search_law("resep rendang padang enak", db_path=DB)
-    assert r == [], f"d) expected [], got {articles(r)}"
-    print("d) out-of-scope -> []")
+        r = search_law("alih daya", limit=2, db_path=db)
+        assert {"uu6-2023-pasal-64", "uu6-2023-pasal-66"} <= set(ids(r)), f"c) top2={ids(r)}"
+        print("c) alih daya ->", ids(r))
 
-    r = search_law("di-PHK??? (tanpa surat)", db_path=DB)  # must not raise FTS syntax error
-    assert r, "e) no results for noisy PHK query"
-    assert any(a in articles(r) for a in ("Pasal 37", "Pasal 38", "Pasal 40")), (
-        f"e) got {articles(r)}"
-    )
-    print("e) noisy ->", articles(r))
+        r = search_law("kontrak habis uang kompensasi", db_path=db)
+        assert r, "d) no results for kompensasi query"
+        assert articles(r)[0] in ("Pasal 15", "Pasal 16"), f"d) top={articles(r)}"
+        print("d) kompensasi ->", articles(r))
 
-    r0 = search_law("pesangon masa kerja 3 tahun", db_path=DB)
-    assert set(r0[0]) >= {"chunk_id", "document_id", "document_title", "document_type",
-                          "document_number", "document_year", "article", "paragraph",
-                          "topic", "content", "official_url", "source_url", "score"}, (
-        f"missing keys: {sorted(r0[0])}")
-    print("fields ok ->", sorted(r0[0]))
+        r = search_law("SP3 langsung phk surat peringatan", db_path=db)
+        assert r, "e) no results for SP3 query"
+        assert r[0]["article"] == "Pasal 52", f"e) top={articles(r)}"
+        print("e) SP3 ->", articles(r))
+
+        r = search_law("resep rendang padang enak", db_path=db)
+        assert r == [], f"f) expected [], got {articles(r)}"
+        print("f) out-of-scope -> []")
+
+        r = search_law("di-PHK??? (tanpa surat)", limit=3, db_path=db)
+        assert "uu6-2023-pasal-154a" in ids(r), f"g) top3={ids(r)}"
+        print("g) noisy ->", ids(r))
+
+        r0 = search_law("pesangon masa kerja 3 tahun", db_path=db)
+        assert set(r0[0]) >= {"chunk_id", "document_id", "document_title", "document_type",
+                              "document_number", "document_year", "article", "paragraph",
+                              "topic", "content", "official_url", "source_url", "score"}, (
+            f"missing keys: {sorted(r0[0])}")
+        print("fields ok ->", sorted(r0[0]))
     print("STEP 2 VERIFICATION: PASS")
 
 

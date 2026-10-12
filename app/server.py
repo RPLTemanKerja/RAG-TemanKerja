@@ -15,13 +15,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from urllib.parse import parse_qs, urlsplit
 
-from app.db import DEFAULT_DB_PATH, get_db, init_db
+from app.db import DEFAULT_DB_PATH, create_session, get_db, init_db, verify_session_token
 from app.rag import generate_grounded_answer
 from app.retriever import search_law
 
 DB_PATH = DEFAULT_DB_PATH
 _ANON = "anonymous"
 _STATIC_DIR = Path(__file__).resolve().parent / "static"
+MAX_BODY_SIZE = 64 * 1024
 
 _MIME = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".js": "application/javascript; charset=utf-8", ".json": "application/json; charset=utf-8",
@@ -38,7 +39,7 @@ class ApiHandler(BaseHTTPRequestHandler):
     def _cors(self):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Session-Token")
 
     def _send(self, code: int, obj) -> None:
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
@@ -116,6 +117,9 @@ class ApiHandler(BaseHTTPRequestHandler):
                 if not conn.execute("SELECT id FROM sessions WHERE id = ?",
                                     (sid,)).fetchone():
                     return self._send(404, {"error": "session_not_found"})
+                token = self.headers.get("X-Session-Token") or qs.get("token", [""])[0]
+                if not verify_session_token(DB_PATH, sid, token):
+                    return self._send(403, {"error": "Unauthorized session access"})
                 msgs = conn.execute(
                     "SELECT id, role, content, citations, created_at FROM messages"
                     " WHERE session_id = ? ORDER BY created_at, rowid",
@@ -141,6 +145,8 @@ class ApiHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             length = 0
+        if length > MAX_BODY_SIZE:
+            return self._send(413, {"error": "Payload too large"})
         try:
             payload = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
         except (ValueError, UnicodeDecodeError):
@@ -148,14 +154,15 @@ class ApiHandler(BaseHTTPRequestHandler):
         message = payload.get("message")
         if not isinstance(message, str) or not message.strip():
             return self._send(400, {"error": "message_required"})
-        sid = payload.get("session_id") or str(uuid.uuid4())
+        sid = payload.get("session_id")
+        session_token = self.headers.get("X-Session-Token") or payload.get("session_token")
+        if sid and not verify_session_token(DB_PATH, sid, session_token):
+            return self._send(403, {"error": "Forbidden: invalid session token"})
+        if not sid:
+            sid, session_token = create_session(DB_PATH, str(uuid.uuid4()))
         conn = get_db(DB_PATH)
         try:
             with conn:
-                if not conn.execute("SELECT id FROM sessions WHERE id = ?",
-                                    (sid,)).fetchone():
-                    conn.execute("INSERT INTO sessions (id, user_id) VALUES (?, ?)",
-                                 (sid, _ANON))
                 history = [{"role": r["role"], "content": r["content"]}
                            for r in conn.execute(
                                "SELECT role, content FROM messages WHERE session_id = ?"
@@ -171,7 +178,7 @@ class ApiHandler(BaseHTTPRequestHandler):
                               json.dumps(ans["citations"], ensure_ascii=False)))
         finally:
             conn.close()
-        return self._send(200, {"session_id": sid, **ans})
+        return self._send(200, {"session_id": sid, "session_token": session_token, **ans})
 
 
 def make_server(host: str = "127.0.0.1", port: int = 8000) -> ThreadingHTTPServer:

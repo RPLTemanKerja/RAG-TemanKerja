@@ -1,103 +1,59 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="id">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Teman Kerja — Asisten Hak Ketenagakerjaan</title>
+<title>Teman Kerja — Pemahaman Hak Ketenagakerjaan</title>
 <style>
-:root{--bg:#f4f6fb;--card:#fff;--ink:#1e293b;--mut:#64748b;--pri:#1d4ed8;--pri2:#eff6ff;--ok:#15803d;--bd:#e2e8f0;--r:14px}
-*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
-.wrap{max-width:860px;margin:0 auto;padding:16px}
-header{background:linear-gradient(135deg,#1e3a8a,#1d4ed8);color:#fff;border-radius:var(--r);padding:22px}
-header h1{margin:0 0 4px;font-size:1.5rem}header p{margin:0;opacity:.9}
-.banner{background:#fef9c3;border:1px solid #fde68a;border-radius:10px;padding:10px 14px;margin:12px 0;font-size:.9rem}
-.tabs{display:flex;gap:8px;margin:12px 0}
-.tabs button{flex:1;padding:10px;border:1px solid var(--bd);background:var(--card);border-radius:10px;cursor:pointer;font-weight:600}
-.tabs button.on{background:var(--pri);color:#fff;border-color:var(--pri)}
-.card{background:var(--card);border:1px solid var(--bd);border-radius:var(--r);padding:16px}
-#chat{display:flex;flex-direction:column;gap:10px;min-height:300px;max-height:52vh;overflow:auto}
-.msg{max-width:85%;padding:10px 14px;border-radius:12px;white-space:pre-wrap;line-height:1.5;font-size:.95rem}
-.u{align-self:flex-end;background:var(--pri);color:#fff;border-bottom-right-radius:4px}
-.a{align-self:flex-start;background:#f1f5f9;border-bottom-left-radius:4px}
-.a h4{margin:8px 0 4px;font-size:.85rem;text-transform:uppercase;color:var(--pri);letter-spacing:.04em}
-.a h4:first-child{margin-top:0}
-.cites{margin-top:8px;border-top:1px dashed var(--bd);padding-top:8px;display:flex;flex-direction:column;gap:6px}
-.cite{font-size:.82rem;background:var(--pri2);border:1px solid #bfdbfe;border-radius:8px;padding:6px 10px}
-.badge{display:inline-block;background:var(--ok);color:#fff;border-radius:999px;font-size:.72rem;padding:1px 8px;margin-right:6px}
-.badge.warn{background:#b45309}
-.cite a{color:var(--pri)}
-.row{display:flex;gap:8px;margin-top:12px}
-input[type=text]{flex:1;padding:12px;border:1px solid var(--bd);border-radius:10px;font-size:1rem}
-button.send{background:var(--pri);color:#fff;border:0;border-radius:10px;padding:0 20px;font-weight:700;cursor:pointer}
-button.send:disabled{opacity:.6}
-.chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
-.chips button{background:var(--pri2);border:1px solid #bfdbfe;color:var(--pri);border-radius:999px;padding:6px 12px;cursor:pointer;font-size:.82rem}
-.meta{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;font-size:.82rem;color:var(--mut)}
-.meta button{background:none;border:1px solid var(--bd);border-radius:8px;padding:4px 10px;cursor:pointer}
-#load{display:none;text-align:center;color:var(--mut);font-size:.9rem}
-.law{border:1px solid var(--bd);border-radius:10px;padding:10px 14px;margin:10px 0}
-.law h3{margin:0 0 4px;font-size:1rem}.law small{color:var(--mut)}.law p{font-size:.9rem}
-@media(max-width:600px){.msg{max-width:95%}}
+:root{--canvas:#f8fafc;--surface:#fff;--ink:#0f172a;--navy:#1e3a8a;--blue:#1d4ed8;--forest:#047857;--forest-wash:#ecfdf5;--amber:#b45309;--amber-wash:#fffbeb;--line:#cbd5e1;--soft-line:#e2e8f0;--muted:#475569;--radius:10px}
+*{box-sizing:border-box}html{background:var(--canvas)}body{margin:0;color:var(--ink);background:var(--canvas);font:16px/1.58 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}button,input{font:inherit}button{cursor:pointer}a{color:var(--blue);text-underline-offset:3px}.shell{width:min(100% - 32px,1120px);margin:auto;padding:26px 0 52px}.masthead{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:28px;align-items:end;padding:0 0 24px;border-bottom:2px solid var(--navy)}.brand-lockup{display:flex;gap:13px;align-items:flex-start}.seal{display:grid;place-items:center;flex:none;width:42px;height:42px;background:var(--navy);color:#fff;border-radius:50%;font-size:1.18rem}.identity{font-size:.92rem;font-weight:700;color:var(--navy)}h1,h2,h3,p{margin-top:0}h1{max-width:17ch;margin:.12rem 0 .35rem;font-size:clamp(2rem,5vw,3.75rem);letter-spacing:-.052em;line-height:.98}header p{max-width:58ch;margin:0;color:var(--muted)}.mast-note{max-width:29ch;margin:0;padding-left:18px;border-left:1px solid var(--line);color:var(--muted);font-size:.86rem}.notice{display:flex;gap:11px;align-items:flex-start;max-width:75ch;margin:18px 0 28px;padding:12px 14px;border:1px solid #f4d48a;border-left:4px solid var(--amber);background:var(--amber-wash);color:#78350f;font-size:.91rem}.notice strong{color:#92400e}.tabs{display:flex;gap:4px;margin:0;border-bottom:1px solid var(--line)}.tabs button{position:relative;padding:12px 16px;border:0;background:transparent;color:var(--muted);font-weight:700}.tabs button[aria-selected="true"]{color:var(--navy)}.tabs button[aria-selected="true"]::after{position:absolute;right:13px;bottom:-1px;left:13px;height:3px;background:var(--navy);content:""}.panel{padding:26px 0 0}.consultation-grid{display:grid;grid-template-columns:minmax(0,1fr) 248px;gap:30px;align-items:start}.intro{max-width:65ch}.intro h2,.catalog-heading h2{margin-bottom:5px;font-size:1.4rem;letter-spacing:-.025em}.intro p,.catalog-heading p{max-width:63ch;margin-bottom:0;color:var(--muted)}.session{padding:15px;border-top:3px solid var(--navy);background:var(--surface);box-shadow:0 8px 22px rgba(15,23,42,.055)}.session small{display:block;margin-bottom:9px;color:var(--muted)}.session button,.copy{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);font-size:.86rem;font-weight:700}.session button:hover,.copy:hover{border-color:var(--navy);color:var(--navy)}.chips{display:flex;flex-wrap:wrap;gap:8px;margin:21px 0 17px}.chips button{padding:7px 10px;border:1px solid #b9c9df;border-radius:999px;background:#fff;color:#1e3a8a;font-size:.83rem;text-align:left}.chips button:hover{border-color:var(--blue);background:#eff6ff}.conversation{min-height:270px;max-height:52vh;padding:2px 0 12px;overflow:auto}.empty-state{max-width:60ch;margin:24px 0;padding:15px 17px;border-left:3px solid var(--line);color:var(--muted);background:#fff}.msg{max-width:min(78ch,88%);margin:0 0 14px;padding:13px 15px;line-height:1.62}.msg.user{margin-left:auto;background:var(--navy);color:#fff;border-radius:10px 10px 2px 10px}.msg.assistant{border:1px solid var(--soft-line);border-left:4px solid var(--navy);background:#fff;border-radius:2px 10px 10px 10px}.msg h4{margin:15px 0 5px;color:var(--navy);font-size:.88rem;line-height:1.3}.msg h4:first-child{margin-top:0}.msg ul,.msg ol{margin:7px 0;padding-left:1.25rem}.citation-list{display:grid;gap:9px;margin-top:14px;padding-top:13px;border-top:1px solid var(--soft-line)}.citation{padding:11px 12px;border:1px solid #bfe4d7;background:var(--forest-wash);font-size:.85rem}.registered{display:inline-block;margin:0 7px 5px 0;padding:2px 7px;border-radius:999px;background:var(--forest);color:#fff;font-size:.73rem;font-weight:700}.registered.warning{background:var(--amber)}.citation small{color:var(--muted)}.citation details{margin-top:8px;border-top:1px solid #bfe4d7}.citation summary{padding-top:7px;color:var(--forest);font-weight:700;cursor:pointer}.citation details p{max-width:70ch;margin:7px 0 0;white-space:pre-wrap}.copy{width:auto;margin-top:12px}.composer{display:flex;gap:9px;padding-top:13px;border-top:1px solid var(--line)}input[type=text]{min-width:0;flex:1;padding:11px 12px;border:1px solid #94a3b8;border-radius:6px;color:var(--ink);background:#fff}input[type=text]:focus{border-color:var(--blue);outline:3px solid rgba(29,78,216,.16)}.primary{padding:0 18px;border:1px solid var(--blue);border-radius:6px;background:var(--blue);color:#fff;font-weight:750}.primary:hover{background:#1e40af}.primary:disabled{cursor:wait;opacity:.65}#load{display:none;margin:10px 0;color:var(--muted);font-size:.9rem}.catalog-heading{margin-bottom:20px}.search-line{display:flex;gap:9px;max-width:760px}.law{max-width:75ch;margin-top:15px;padding:16px 0;border-bottom:1px solid var(--line)}.law h3{margin-bottom:4px;font-size:1.05rem}.law small{color:var(--muted)}.law p{margin:.5rem 0}.empty-results{max-width:65ch;margin-top:18px;color:var(--muted)}
+button:focus-visible,a:focus-visible{outline:3px solid rgba(29,78,216,.4);outline-offset:3px}@media(max-width:720px){.shell{width:min(100% - 24px,1120px);padding-top:18px}.masthead{display:block}.mast-note{margin-top:18px}.consultation-grid{display:block}.session{margin-top:21px}.conversation{max-height:48vh}.msg{max-width:94%}.search-line{align-items:stretch}.primary{padding-inline:13px}}@media(max-width:440px){h1{font-size:2.35rem}.tabs button{padding-inline:9px;font-size:.9rem}.composer{flex-wrap:wrap}.composer input{flex-basis:100%}.composer .primary{min-height:40px;margin-left:auto}.notice{font-size:.86rem}}@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
 </style>
 </head>
 <body>
-<div class="wrap">
-<header><h1>Teman Kerja</h1><p>Asisten Pemahaman Hak Ketenagakerjaan Indonesia</p></header>
-<div class="banner">⚖️ Informasi berbasis regulasi resmi PP No. 35 Tahun 2021. Bukan pengganti nasihat pengacara atau kanal pelaporan resmi.</div>
-<div class="tabs"><button id="tChat" class="on">Konsultasi Kasus</button><button id="tCat">Katalog Regulasi</button></div>
-<section id="pChat" class="card">
-<div class="chips">
-<button data-q="Di-PHK masa kerja 3 tahun dapat berapa?">Di-PHK masa kerja 3 tahun dapat berapa?</button>
-<button data-q="Kontrak PKWT habis belum dapat uang kompensasi">Kontrak PKWT habis belum dapat uang kompensasi</button>
-<button data-q="Aturan PHK karena surat peringatan SP3">Aturan PHK karena surat peringatan SP3</button>
-</div>
-<div class="meta"><span id="sid"></span><button id="newS">Mulai Sesi Baru</button></div>
-<div id="chat" aria-live="polite"></div>
-<div id="load">Menjawab…</div>
-<div class="row"><input id="inp" type="text" placeholder="Tulis pertanyaan kasus Anda…" autocomplete="off"><button id="btn" class="send">Kirim</button></div>
+<main class="shell">
+<header class="masthead">
+  <div class="brand-lockup"><div class="seal" aria-hidden="true">§</div><div><div class="identity">Teman Kerja</div><h1>Pahami hak kerja Anda, dengan pijakan yang bisa diperiksa.</h1><p>Ruang penjelasan yang jernih untuk isu PHK, upah, PKWT, pesangon, dan surat peringatan.</p></div></div>
+  <p class="mast-note">Simpan konteks kasus seperlunya. Setiap rujukan hukum ditampilkan agar dapat Anda periksa sendiri.</p>
+</header>
+<div class="notice"><span aria-hidden="true">⚖</span><span><strong>Informasi berbasis regulasi resmi, termasuk PP No. 35 Tahun 2021 dan UU No. 6 Tahun 2023.</strong> Ini membantu pemahaman awal, bukan pengganti pengacara atau kanal pelaporan resmi.</span></div>
+<nav class="tabs" role="tablist" aria-label="Navigasi Teman Kerja">
+  <button id="tChat" type="button" role="tab" aria-controls="pChat" aria-selected="true">Konsultasi Kasus</button>
+  <button id="tCat" type="button" role="tab" aria-controls="pCat" aria-selected="false">Katalog Regulasi</button>
+</nav>
+<section id="pChat" class="panel" role="tabpanel" aria-labelledby="tChat">
+  <div class="consultation-grid"><div class="intro"><h2>Ceritakan inti situasinya</h2><p>Jika tahu, sertakan status kerja, masa kerja, tanggal kejadian, dan dokumen yang sudah diterima. Jawaban membedakan ringkasan masalah, dasar hukum resmi, dan langkah konkret.</p></div><aside class="session"><small id="sid">Sesi baru</small><button id="newS" type="button">Mulai Sesi Baru</button></aside></div>
+  <div class="chips" aria-label="Contoh pertanyaan"><button type="button" data-q="Di-PHK masa kerja 3 tahun dapat berapa?">Di-PHK masa kerja 3 tahun dapat berapa?</button><button type="button" data-q="Kontrak PKWT habis belum dapat uang kompensasi">Kontrak PKWT habis belum dapat uang kompensasi</button><button type="button" data-q="Aturan PHK karena surat peringatan SP3">Aturan PHK karena surat peringatan SP3</button></div>
+  <div id="chat" class="conversation" aria-live="polite" aria-label="Percakapan konsultasi"><div class="empty-state">Mulai dengan pertanyaan atau pilih salah satu contoh. Teman Kerja akan menunjukkan rujukan yang tersedia dan menyatakan bila buktinya belum cukup.</div></div>
+  <div id="load" role="status">Menelaah rujukan regulasi…</div>
+  <div class="composer"><input id="inp" type="text" autocomplete="off" placeholder="Tulis pertanyaan kasus Anda…" aria-label="Pertanyaan kasus"><button id="btn" class="primary" type="button">Kirim</button></div>
 </section>
-<section id="pCat" class="card" hidden>
-<div class="row"><input id="q" type="text" placeholder="Cari pasal, topik, kata kunci…"><button id="qb" class="send">Cari</button></div>
-<div id="laws"></div>
+<section id="pCat" class="panel" role="tabpanel" aria-labelledby="tCat" hidden>
+  <div class="catalog-heading"><h2>Katalog Regulasi</h2><p>Cari pasal dan topik yang tersedia pada korpus regulasi Teman Kerja.</p></div>
+  <div class="search-line"><input id="q" type="text" placeholder="Cari pasal, topik, kata kunci…" aria-label="Cari regulasi"><button id="qb" class="primary" type="button">Cari</button></div>
+  <div id="laws" aria-live="polite"></div>
 </section>
-</div>
+</main>
 <script>
-const $=s=>document.querySelector(s),chat=$('#chat');
-let sid=localStorage.getItem('tk_sid')||'';
-const showSid=()=>{$('#sid').textContent=sid?('Sesi: '+sid.slice(0,8)+'…'):'';};showSid();
-function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;');}
-function struct(t){ // render Ringkasan / Dasar Hukum / Langkah bila ada
- const p=[['Ringkasan','Ringkasan Masalah'],['Dasar Hukum','Dasar Hukum Resmi'],['Langkah','Langkah Konkret']];
- let h=esc(t),out='',rest=t;
- for(const [k,label] of p){const m=rest.match(new RegExp(k+'[^:]*:(.+)','is'));if(!m)continue;}
- // sederhana: tampilkan teks + heading bila kata kunci ditemukan
- const secs=t.split(/(Ringkasan[^:\n]*|Dasar Hukum[^:\n]*|Langkah[^:\n]*)\s*:/i);
- if(secs.length>=4){out='';for(let i=1;i<secs.length;i+=2){out+=`<h4>${esc(secs[i].trim())}</h4>${esc(secs[i+1].trim())}`;}return out;}
- return h;}
-function bubble(role,html){const d=document.createElement('div');d.className='msg '+(role==='user'?'u':'a');d.innerHTML=html;chat.appendChild(d);chat.scrollTop=chat.scrollHeight;return d;}
-function cites(el,list){if(!list||!list.length){el.innerHTML+='<div class="cite"><span class="badge warn">Perlu verifikasi</span>Belum ada dasar hukum terverifikasi. Pertimbangkan konsultasi ke serikat pekerja / LBH.</div>';return;}
- const w=document.createElement('div');w.className='cites';
- w.innerHTML=list.map(c=>`<div class="cite"><span class="badge">✓ Terverifikasi</span><b>${esc(c.article||'')} — ${esc(c.topic||'')}</b> <small>${esc(c.document_title||'')}</small><br><a href="${esc(c.official_url||c.source_url||'https://jdih.kemnaker.go.id/')}" target="_blank" rel="noopener">JDIH Kemnaker ↗</a></div>`).join('');
- el.appendChild(w);}
-async function send(q){const m=(q??$('#inp').value).trim();if(!m)return;$('#inp').value='';bubble('user',esc(m));
- $('#load').style.display='block';$('#btn').disabled=true;
- try{const r=await fetch('/api/v1/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:m,...(sid?{session_id:sid}:{})})});
-  const d=await r.json();sid=d.session_id||sid;localStorage.setItem('tk_sid',sid);showSid();
-  if(d.answer_kind==='insufficient_evidence'||!d.assistant_message){const el=bubble('assistant',esc(d.assistant_message||'Di luar cakupan regulasi yang tersedia.'));cites(el,[]);}
-  else{const el=bubble('assistant',struct(d.assistant_message));cites(el,d.citations);}
- }catch(e){bubble('assistant','Maaf, server tidak merespons. Coba lagi.');}
- $('#load').style.display='none';$('#btn').disabled=false;}
-async function loadHist(){if(!sid)return;try{const r=await fetch('/api/v1/sessions/'+sid);if(!r.ok){sid='';localStorage.removeItem('tk_sid');showSid();return;}
- const d=await r.json();chat.innerHTML='';for(const m of d.messages){if(m.role==='user')bubble('user',esc(m.content));else{const el=bubble('assistant',struct(m.content||''));cites(el,m.citations);}}}catch(e){}}
-async function search(q){const r=await fetch('/api/v1/laws/search?q='+encodeURIComponent(q||''));const d=await r.json();
- $('#laws').innerHTML=d.length?d.map(l=>`<div class="law"><h3>${esc(l.document_title||'')} — ${esc(l.article||'')}</h3><small>Ayat: ${esc(l.paragraph||'-')} • Topik: ${esc(l.topic||'-')}</small><p>${esc((l.content||'').slice(0,300))}</p><a href="${esc(l.official_url||'https://jdih.kemnaker.go.id/')}" target="_blank" rel="noopener">Sumber resmi ↗</a></div>`).join(''):'<p>Tidak ditemukan.</p>';}
-$('#btn').onclick=()=>send();$('#inp').onkeydown=e=>{if(e.key==='Enter')send();};
-document.querySelectorAll('.chips button').forEach(b=>b.onclick=()=>send(b.dataset.q));
-$('#newS').onclick=()=>{sid='';localStorage.removeItem('tk_sid');chat.innerHTML='';showSid();};
-$('#tChat').onclick=()=>{$('#tChat').classList.add('on');$('#tCat').classList.remove('on');$('#pChat').hidden=false;$('#pCat').hidden=true;};
-$('#tCat').onclick=()=>{$('#tCat').classList.add('on');$('#tChat').classList.remove('on');$('#pCat').hidden=false;$('#pChat').hidden=true;search($('#q').value);};
-$('#qb').onclick=()=>search($('#q').value);
-loadHist();
+const $=s=>document.querySelector(s),chat=$('#chat'),fallbackJdih='https://jdih.kemnaker.go.id/';
+let sid=localStorage.getItem('tk_sid')||'',sessionToken=localStorage.getItem('tk_st')||'';
+function esc(s){return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+function safeUrl(url){try{const parsed=new URL(String(url||''));return parsed.protocol==='http:'||parsed.protocol==='https:'?parsed.href:fallbackJdih;}catch(_){return fallbackJdih;}}
+function markdown(text){const lines=esc(text).split('\n'),out=[];let list=null;const close=()=>{if(list){out.push('</'+list+'>');list=null;}};for(const line of lines){let m=line.match(/^[-*]\s+(.+)$/),n=line.match(/^\d+\.\s+(.+)$/);if(m||n){const kind=m?'ul':'ol';if(list&&list!==kind)close();if(!list){out.push('<'+kind+'>');list=kind;}out.push('<li>'+inline(m?m[1]:n[1])+'</li>');}else{close();out.push(inline(line));}}close();return out.join('<br>');}
+function inline(text){return text.replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g,'<em>$1</em>');}
+function structured(text){const parts=String(text??'').split(/(Ringkasan[^:\n]*|Dasar Hukum[^:\n]*|Langkah[^:\n]*)\s*:/i);if(parts.length<4)return markdown(text);let html='';for(let i=1;i<parts.length;i+=2)html+='<h4>'+esc(parts[i].trim())+'</h4>'+markdown(parts[i+1].trim());return html;}
+function showSid(){$('#sid').textContent=sid?'Sesi konsultasi: '+sid.slice(0,8)+'…':'Sesi baru';}
+function clearEmpty(){const empty=chat.querySelector('.empty-state');if(empty)empty.remove();}
+function bubble(role,html){clearEmpty();const el=document.createElement('article');el.className='msg '+(role==='user'?'user':'assistant');el.innerHTML=html;chat.appendChild(el);chat.scrollTop=chat.scrollHeight;return el;}
+function citations(el,list){const wrap=document.createElement('div');wrap.className='citation-list';if(!Array.isArray(list)||!list.length){wrap.innerHTML='<div class="citation"><span class="registered warning">Perlu verifikasi</span>Belum ada dasar hukum terverifikasi. Pertimbangkan rujukan ke serikat pekerja atau LBH.</div>';el.appendChild(wrap);return;}wrap.innerHTML=list.map(c=>'<div class="citation"><span class="registered">✓ Dasar hukum terdaftar</span><strong>'+esc(c.article||'')+' — '+esc(c.topic||'')+'</strong><br><small>'+esc(c.document_title||'')+'</small><br><a href="'+esc(safeUrl(c.official_url||c.source_url))+'" target="_blank" rel="noopener noreferrer">Buka di JDIH Kemnaker</a><details><summary>Lihat cuplikan pasal</summary><p>'+markdown(c.content||'Cuplikan belum tersedia.')+'</p></details></div>').join('');el.appendChild(wrap);}
+async function copyText(text,button){try{if(navigator.clipboard&&navigator.clipboard.writeText)await navigator.clipboard.writeText(text);else{const area=document.createElement('textarea');area.value=text;area.style.position='fixed';area.style.opacity='0';document.body.appendChild(area);area.select();if(!document.execCommand('copy'))throw new Error('copy');area.remove();}button.textContent='Tersalin ✓';setTimeout(()=>button.textContent='Salin Jawaban',1600);}catch(_){button.textContent='Tidak dapat menyalin';setTimeout(()=>button.textContent='Salin Jawaban',1600);}}
+function addCopy(el,text){const button=document.createElement('button');button.className='copy';button.type='button';button.textContent='Salin Jawaban';button.addEventListener('click',()=>copyText(text,button));el.appendChild(button);}
+function renderAssistant(message,list){const el=bubble('assistant',structured(message));citations(el,list);addCopy(el,message);}
+async function send(question){const message=String(question??$('#inp').value).trim();if(!message)return;$('#inp').value='';bubble('user',esc(message));$('#load').style.display='block';$('#btn').disabled=true;try{const headers={'Content-Type':'application/json',...(sessionToken?{'X-Session-Token':sessionToken}:{})},response=await fetch('/api/v1/chat',{method:'POST',headers,body:JSON.stringify({message,...(sid?{session_id:sid}:{})})}),data=await response.json();if(!response.ok)throw new Error('request');sid=data.session_id||sid;sessionToken=data.session_token||sessionToken;if(sid)localStorage.setItem('tk_sid',sid);if(sessionToken)localStorage.setItem('tk_st',sessionToken);showSid();renderAssistant(data.assistant_message||'Bukti pada korpus yang tersedia belum cukup untuk menjawab pertanyaan ini.',data.answer_kind==='insufficient_evidence'?[]:data.citations);}catch(_){renderAssistant('Server belum dapat dihubungi. Periksa koneksi lalu coba lagi.',[]);}finally{$('#load').style.display='none';$('#btn').disabled=false;$('#inp').focus();}}
+async function loadHistory(){if(!sid)return;try{const response=await fetch('/api/v1/sessions/'+encodeURIComponent(sid),{headers:sessionToken?{'X-Session-Token':sessionToken}:{}});if(!response.ok)throw new Error('history');const data=await response.json();chat.innerHTML='';for(const message of data.messages||[]){if(message.role==='user')bubble('user',esc(message.content));else renderAssistant(message.content||'',message.citations);}}catch(_){sid='';sessionToken='';localStorage.removeItem('tk_sid');localStorage.removeItem('tk_st');showSid();}}
+async function search(query){const terms=String(query??$('#q').value).trim(),target=$('#laws');target.innerHTML='<p class="empty-results">Mencari regulasi…</p>';try{const response=await fetch('/api/v1/laws/search?q='+encodeURIComponent(terms));if(!response.ok)throw new Error('search');const data=await response.json();target.innerHTML=Array.isArray(data)&&data.length?data.map(l=>'<article class="law"><h3>'+esc(l.document_title||'Regulasi')+' — '+esc(l.article||'')+'</h3><small>Ayat: '+esc(l.paragraph||'-')+' · Topik: '+esc(l.topic||'-')+'</small><p>'+esc(String(l.content||'').slice(0,300))+'</p><a href="'+esc(safeUrl(l.official_url||l.source_url))+'" target="_blank" rel="noopener noreferrer">Sumber resmi</a></article>').join(''):'<p class="empty-results">Tidak ditemukan pada korpus regulasi yang tersedia.</p>';}catch(_){target.innerHTML='<p class="empty-results">Katalog belum dapat dimuat. Coba lagi.</p>';}}
+function tab(name){const isChat=name==='chat';$('#tChat').setAttribute('aria-selected',String(isChat));$('#tCat').setAttribute('aria-selected',String(!isChat));$('#pChat').hidden=!isChat;$('#pCat').hidden=isChat;if(!isChat)search($('#q').value);}
+$('#btn').addEventListener('click',()=>send());$('#inp').addEventListener('keydown',e=>{if(e.key==='Enter')send();});document.querySelectorAll('.chips button').forEach(button=>button.addEventListener('click',()=>send(button.dataset.q)));$('#newS').addEventListener('click',()=>{sid='';sessionToken='';localStorage.removeItem('tk_sid');localStorage.removeItem('tk_st');chat.innerHTML='<div class="empty-state">Sesi baru siap. Ceritakan situasi kerja Anda dengan informasi yang diketahui.</div>';showSid();$('#inp').focus();});$('#tChat').addEventListener('click',()=>tab('chat'));$('#tCat').addEventListener('click',()=>tab('catalog'));$('#qb').addEventListener('click',()=>search());$('#q').addEventListener('keydown',e=>{if(e.key==='Enter')search();});showSid();loadHistory();
 </script>
 </body>
 </html>

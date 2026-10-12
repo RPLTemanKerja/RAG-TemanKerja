@@ -1,6 +1,8 @@
-"""Seed PP 35/2021 corpus into SQLite + FTS5. Stdlib only.
+"""Seed legal corpus into SQLite + FTS5. Stdlib only.
 
 Usage: python3 scripts/seed_corpus.py [db_path]
+
+Seeds every data/seeds/*.json file (sorted by name).
 """
 
 import json
@@ -12,30 +14,36 @@ sys.path.insert(0, str(ROOT))
 
 from app.db import get_db, init_db  # noqa: E402
 
-SEED_PATH = ROOT / "data" / "seeds" / "pp_35_2021.json"
+SEED_DIR = ROOT / "data" / "seeds"
 DEFAULT_DB_PATH = str(ROOT / "data" / "teman_kerja.db")
 
 
-def seed(db_path: str = DEFAULT_DB_PATH) -> tuple[int, int]:
-    payload = json.loads(SEED_PATH.read_text(encoding="utf-8"))
+def _seed_one(conn, payload: dict) -> int:
     doc, chunks = payload["document"], payload["chunks"]
+    conn.execute(
+        "INSERT OR REPLACE INTO legal_documents"
+        " (id, title, type, number, year, official_url, status)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (doc["id"], doc["title"], doc["type"], doc["number"],
+         doc["year"], doc["official_url"], doc["status"]),
+    )
+    conn.execute("DELETE FROM legal_chunks WHERE document_id = ?", (doc["id"],))
+    conn.executemany(
+        "INSERT INTO legal_chunks"
+        " (id, document_id, article, paragraph, topic, content, source_url)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [(c["chunk_id"], doc["id"], c["article"], c.get("paragraph", ""),
+          c["topic"], c["content"], c["source_url"]) for c in chunks],
+    )
+    return len(chunks)
+
+
+def seed(db_path: str = DEFAULT_DB_PATH) -> tuple[int, int]:
+    payloads = [json.loads(p.read_text(encoding="utf-8"))
+                for p in sorted(SEED_DIR.glob("*.json"))]
     conn = init_db(db_path)
     with conn:
-        conn.execute(
-            "INSERT OR REPLACE INTO legal_documents"
-            " (id, title, type, number, year, official_url, status)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (doc["id"], doc["title"], doc["type"], doc["number"],
-             doc["year"], doc["official_url"], doc["status"]),
-        )
-        conn.execute("DELETE FROM legal_chunks WHERE document_id = ?", (doc["id"],))
-        conn.executemany(
-            "INSERT INTO legal_chunks"
-            " (id, document_id, article, paragraph, topic, content, source_url)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?)",
-            [(c["chunk_id"], doc["id"], c["article"], c.get("paragraph", ""),
-              c["topic"], c["content"], c["source_url"]) for c in chunks],
-        )
+        total_chunks = sum(_seed_one(conn, payload) for payload in payloads)
         # Rebuild FTS from base table so the index can never drift.
         conn.execute("DELETE FROM legal_chunks_fts")
         conn.execute(
