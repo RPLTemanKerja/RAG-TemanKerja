@@ -22,7 +22,7 @@ PESANGON_IDS = {"pp35-2021-pasal-40", "uu6-2023-pasal-156"}
 def main() -> None:
     with TemporaryDirectory() as tmp:
         db = str(Path(tmp) / "fixture.db")
-        assert seed_corpus.seed(db) == (2, 30)
+        assert seed_corpus.seed(db) == (3, 33)
 
         def _boom(prompt, model="x"):
             raise AssertionError("LLM must NOT be invoked on insufficient evidence")
@@ -33,6 +33,12 @@ def main() -> None:
         assert "serikat pekerja atau LBH" in r["assistant_message"], r
         assert r["needs_clarification"] is False
         print("1) out-of-scope fallback ok")
+
+        for question in ("APD helm proyek wajib disediakan?", "Berapa lama cuti melahirkan?"):
+            r = generate_grounded_answer(question, db_path=db, llm_fn=_boom)
+            assert r["answer_kind"] == "insufficient_evidence", r
+            assert r["citations"] == [], r
+        print("1b) APD/cuti melahirkan fallback tanpa sitasi ok")
 
         def _grounded(prompt, model="x"):
             assert all(f"[ID: {chunk_id}]" in prompt for chunk_id in PESANGON_IDS), prompt
@@ -59,6 +65,20 @@ def main() -> None:
         assert "[CITED_CHUNKS" not in r["assistant_message"], r
         assert r["answer_kind"] == "grounded_answer"
         print("3) citation tampering rejected ->", ids)
+
+        r = generate_grounded_answer(
+            "Saya cuti haid karena sakit, apa dasar hukumnya?", db_path=db,
+            llm_fn=lambda _: "Dasar hukum tersedia.\n[CITED_CHUNKS: uu13-2003-pasal-81]")
+        assert r["answer_kind"] == "grounded_answer", r
+        assert r["citations"][0]["content"] and r["citations"][0]["source_url"], r
+        assert r["citations"][0]["verified_in_corpus"] is True, r
+        print("3b) P2 citation carries content/source URL")
+
+        r = generate_grounded_answer(
+            "Saya cuti haid karena sakit, apa dasar hukumnya?", db_path=db,
+            llm_fn=lambda _: "Jawaban tanpa bukti.\n[CITED_CHUNKS: palsu-pasal-999]")
+        assert r["answer_kind"] == "insufficient_evidence" and r["citations"] == [], r
+        print("3c) fake-only citation -> fallback tanpa sitasi")
 
         unavailable = lambda p: '{"status": "provider_unavailable"}'
         r = generate_grounded_answer(QUESTION, db_path=db, llm_fn=unavailable)

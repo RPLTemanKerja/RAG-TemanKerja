@@ -26,7 +26,7 @@ def ids(rows):
 def main() -> None:
     with TemporaryDirectory() as tmp:
         db = str(Path(tmp) / "fixture.db")
-        assert seed_corpus.seed(db) == (2, 30)
+        assert seed_corpus.seed(db) == (3, 33)
 
         r = search_law("pesangon masa kerja 3 tahun", db_path=db)
         assert r, "a) no results for pesangon query"
@@ -40,6 +40,15 @@ def main() -> None:
             r = search_law(query, db_path=db)
             assert ids(r[:1]) == ["uu6-2023-pasal-88c"], f"b) {query} -> {ids(r)}"
             print(f"b) {query} ->", ids(r[:1]))
+
+        for query, expected in (
+            ("cuti haid", "uu13-2003-pasal-81"),
+            ("K3", "uu13-2003-pasal-86"),
+            ("hak membentuk bergabung serikat", "uu13-2003-pasal-104"),
+        ):
+            r = search_law(query, limit=3, db_path=db)
+            assert expected in ids(r), f"P2 {query!r} top3={ids(r)}"
+            print(f"P2 {query} ->", ids(r))
 
         r = search_law("alih daya", limit=2, db_path=db)
         assert {"uu6-2023-pasal-64", "uu6-2023-pasal-66"} <= set(ids(r)), f"c) top2={ids(r)}"
