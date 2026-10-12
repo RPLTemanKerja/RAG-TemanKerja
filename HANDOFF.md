@@ -98,6 +98,10 @@
 - **Yang dicoba:** Evaluasi URL dengan `new URL(url, location.href)` tanpa guard input kosong.
   **Kenapa gagal:** String kosong menjadi URL halaman lokal, bukan fallback portal resmi.
   **Pelajaran / Arahan:** Validasi input kosong sebelum membuat objek URL dan gunakan fallback resmi JDIH Kemnaker.
+- **Batasan P2 (terima-dengan-catatan):** Guard helm berbasis indikator sempit: `helm K3, bukan helm motor` dapat lolos karena `motor` membatalkan guard (perilaku aktual).
+- **Warisan guard:** Belum dibatasi ke topik terakhir; urutan `APD` → topik baru → `Apa hak saya?` masih abstain mengikuti APD lama.
+- **Verifikasi Pasal 104:** Kutipan ayat (2)+(3) cocok dengan redaksi resmi yang diberikan saat verifikasi, tetapi PDF primer tidak tersedia di repo untuk pencocokan ulang independen.
+- **Status penerimaan:** Diterima-dengan-catatan atas otorisasi user, bukan fully accepted; gate cross-family **BELUM TERTUTUP**.
 
 ### 7. Next Steps & Immediate Priorities
 *Fokus 100% pada RAG backend:*

@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import seed_corpus  # noqa: E402
-from app.rag import generate_grounded_answer  # noqa: E402
+from app.rag import _has_unsupported_specific_context, generate_grounded_answer  # noqa: E402
 
 QUESTION = "Saya di-PHK masa kerja 3 tahun apakah dapat pesangon?"
 PESANGON_IDS = {"pp35-2021-pasal-40", "uu6-2023-pasal-156"}
@@ -39,6 +39,22 @@ def main() -> None:
             assert r["answer_kind"] == "insufficient_evidence", r
             assert r["citations"] == [], r
         print("1b) APD/cuti melahirkan fallback tanpa sitasi ok")
+
+        helmet_mock = lambda _: "Dasar hukum mock.\n[CITED_CHUNKS: uu13-2003-pasal-86]"
+        r = generate_grounded_answer(
+            "Perusahaan wajib menyediakan helm untuk keselamatan dan kesehatan kerja?",
+            db_path=db, llm_fn=helmet_mock)
+        assert r["answer_kind"] == "insufficient_evidence" and r["citations"] == [], r
+        assert not _has_unsupported_specific_context("Apakah helm wajib menurut rambu lalu lintas?", None)
+        history = [{"role": "user", "content": "APD helm proyek wajib disediakan?"}]
+        r = generate_grounded_answer("Apa hak saya?", history=history, db_path=db, llm_fn=helmet_mock)
+        assert r["answer_kind"] == "insufficient_evidence" and r["citations"] == [], r
+        r = generate_grounded_answer(
+            "Apa dasar hukum cuti haid?", history=history, db_path=db,
+            llm_fn=lambda _: "Dasar hukum tersedia.\n[CITED_CHUNKS: uu13-2003-pasal-81]")
+        assert r["answer_kind"] == "grounded_answer", r
+        assert [c["chunk_id"] for c in r["citations"]] == ["uu13-2003-pasal-81"], r
+        print("1c) helm K3/history APD abstain; topik baru jelas tetap normal")
 
         def _grounded(prompt, model="x"):
             assert all(f"[ID: {chunk_id}]" in prompt for chunk_id in PESANGON_IDS), prompt
@@ -73,6 +89,15 @@ def main() -> None:
         assert r["citations"][0]["content"] and r["citations"][0]["source_url"], r
         assert r["citations"][0]["verified_in_corpus"] is True, r
         print("3b) P2 citation carries content/source URL")
+
+        r = generate_grounded_answer(
+            "Saya ingin membentuk serikat pekerja, apa dasar hukumnya?", db_path=db,
+            llm_fn=lambda _: "Dasar hukum tersedia.\n[CITED_CHUNKS: uu13-2003-pasal-104]")
+        assert r["answer_kind"] == "grounded_answer", r
+        citation = r["citations"][0]
+        assert citation["source_url"] == "https://jdih.kemnaker.go.id/peraturan/detail/27/undang-undang-nomor-13-tahun-2003", citation
+        assert "mengelola keuangan serta mempertanggungjawabkan keuangan organisasi" in citation["content"], citation
+        print("3bb) P2 Pasal 104 citation memakai isi dan URL resmi yang dikoreksi")
 
         r = generate_grounded_answer(
             "Saya cuti haid karena sakit, apa dasar hukumnya?", db_path=db,
