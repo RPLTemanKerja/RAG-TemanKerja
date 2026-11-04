@@ -7,6 +7,7 @@ path to FastAPI + Uvicorn when OpenAPI specs / async router needed.
 from __future__ import annotations
 
 import json
+import sqlite3
 import sys
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -185,11 +186,37 @@ def make_server(host: str = "127.0.0.1", port: int = 8000) -> ThreadingHTTPServe
     return ThreadingHTTPServer((host, port), ApiHandler)
 
 
+def ensure_corpus(db_path: str) -> tuple[int, int]:
+    """Seed korpus hukum bila database masih kosong.
+
+    Fresh clone tidak menyertakan `data/teman_kerja.db` (gitignored), sehingga
+    server tanpa langkah ini akan berjalan dengan korpus kosong dan setiap
+    pertanyaan dijawab `insufficient_evidence` — kegagalan yang menyesatkan.
+    Seeding hanya dilakukan bila tabel dokumen kosong; isi yang sudah ada tidak
+    pernah ditimpa agar data hasil kurasi manual tidak hilang diam-diam.
+    """
+    conn = get_db(db_path)
+    try:
+        count = conn.execute("SELECT COUNT(*) FROM legal_documents").fetchone()[0]
+    except sqlite3.OperationalError:  # belum pernah diinisialisasi
+        count = 0
+    finally:
+        conn.close()
+    if count:
+        return 0, 0
+    from scripts.seed_corpus import seed
+
+    return seed(db_path)
+
+
 def run_server(host: str = "127.0.0.1", port: int = 8000,
                db_path: str = DEFAULT_DB_PATH) -> None:
     global DB_PATH
     DB_PATH = db_path
     init_db(db_path).close()
+    docs, chunks = ensure_corpus(db_path)
+    if chunks:
+        print(f"Korpus kosong: di-seed {docs} dokumen / {chunks} chunk.", flush=True)
     srv = make_server(host, port)
     print(f"Teman Kerja server running at http://{host}:{srv.server_address[1]} (Press Ctrl+C to stop)", flush=True)
     srv.serve_forever()
