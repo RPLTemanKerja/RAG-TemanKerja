@@ -11,6 +11,8 @@ import re
 import subprocess
 
 from app.retriever import search_law
+from app.verify import (substantive_claims, unsupported_article_references,
+                        unsupported_claims)
 
 MODEL = "ag/gemini-3.8-flash-high"
 
@@ -225,5 +227,33 @@ def generate_grounded_answer(user_message: str, history: list[dict] = None,
     if not verified:
         return {"answer_kind": "insufficient_evidence", "assistant_message": INSUFFICIENT + clarification,
                 "citations": [], "needs_clarification": needs_clarification}
-    return {"answer_kind": "grounded_answer", "assistant_message": clean + clarification,
-            "citations": verified, "needs_clarification": needs_clarification}
+
+    # P2.1/P2.2 -- verifikasi dukungan klaim terhadap bukti yang BENAR-BENAR
+    # disitasi (bukan sekadar ada di kandidat retrieval). Rekonsiliasi ID di
+    # atas hanya membuktikan chunk-nya ada; ini memeriksa apakah narasinya
+    # bersandar pada chunk tersebut.
+    evidence_texts = [f"{c['topic']} {c['article']} {c['content']}" for c in verified]
+    fake_refs = unsupported_article_references(clean, evidence_texts)
+    if fake_refs:
+        return {"answer_kind": "insufficient_evidence",
+                "assistant_message": INSUFFICIENT + clarification,
+                "citations": [],
+                "needs_clarification": needs_clarification,
+                "rejected_reason": f"referensi tidak ada di bukti: {', '.join(fake_refs)}"}
+
+    unsupported = unsupported_claims(clean, evidence_texts)
+    # Hanya tolak bila SELURUH klaim tidak bersandar; satu klaim lemah di
+    # antara klaim yang didukung tidak cukup untuk membuang jawaban.
+    claims = substantive_claims(clean)
+    if claims and len(unsupported) >= len(claims):
+        return {"answer_kind": "insufficient_evidence",
+                "assistant_message": INSUFFICIENT + clarification,
+                "citations": [],
+                "needs_clarification": needs_clarification,
+                "rejected_reason": "seluruh klaim tidak bersandar pada bukti yang disitasi"}
+
+    result = {"answer_kind": "grounded_answer", "assistant_message": clean + clarification,
+              "citations": verified, "needs_clarification": needs_clarification}
+    if unsupported:
+        result["weak_claims"] = unsupported
+    return result
