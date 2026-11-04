@@ -118,6 +118,28 @@ def corpus_vocabulary(conn: sqlite3.Connection) -> set[str]:
     return vocab
 
 
+_SEGMENT_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|,\s*|\s+\b(?:dan|tetapi|tapi|namun|sedangkan)\b\s+")
+
+
+def segment_query(query: str, max_segments: int = 12) -> list[list[str]]:
+    """Pecah pesan menjadi segmen (kalimat/klausa) berisi token isi.
+
+    Pesan pekerja biasanya memuat cerita panjang lalu pertanyaan inti di
+    akhir. Menilai relevansi pada SELURUH pesan membuat pertanyaan intinya
+    tenggelam. Terukur: "Saya sudah bekerja tiga tahun ... Berapa pesangon
+    saya?" mendapat 0.21 (ditolak) sebagai satu kesatuan, tetapi kalimat
+    "Berapa pesangon saya?" sendiri mendapat 1.00.
+    """
+    segments: list[list[str]] = []
+    for part in _SEGMENT_SPLIT_RE.split(query or ""):
+        tokens = expand(sanitize(part))
+        if _content_tokens(tokens):
+            segments.append(tokens)
+        if len(segments) >= max_segments:
+            break
+    return segments
+
+
 def relevance_score(tokens: list[str], chunk: dict, vocabulary: set[str]) -> float | None:
     """Skor relevansi 0..1, atau None bila query tidak punya kata isi.
 
@@ -133,6 +155,19 @@ def relevance_score(tokens: list[str], chunk: dict, vocabulary: set[str]) -> flo
     matched = sum(1 for token in known
                   if token in words or any(word.startswith(token) for word in words))
     return (len(known) / len(content)) * (matched / len(known))
+
+
+def _segment_score(segment: list[str], chunk: dict, vocabulary: set[str]) -> float | None:
+    """Relevansi satu segmen terhadap satu chunk (lihat relevance_score)."""
+    return relevance_score(segment, chunk, vocabulary)
+
+
+def best_segment_relevance(segments: list[list[str]], chunk: dict,
+                           vocabulary: set[str]) -> float | None:
+    """Relevansi tertinggi di antara segmen. None bila tak ada yang dapat dinilai."""
+    scores = [score for segment in segments
+              if (score := _segment_score(segment, chunk, vocabulary)) is not None]
+    return max(scores) if scores else None
 
 
 def _run(conn: sqlite3.Connection, fts_q: str, limit: int) -> list[dict]:
@@ -162,11 +197,20 @@ def search_law(query: str, limit: int = 5, db_path: str = DEFAULT_DB_PATH,
         if not rows:
             return []
         vocabulary = corpus_vocabulary(conn)
+        # Skor relevansi dihitung pada SEGMEN, bukan seluruh pesan. Pesan
+        # panjang yang natural ("Saya sudah bekerja tiga tahun... Berapa
+        # pesangon saya?") mendilusi skor: seluruh pesan 0.21 (ditolak),
+        # sementara kalimat intinya 1.00 (diterima). Terukur: tiga pesan
+        # wajar 29-48 kata semuanya kosong dengan skor pesan penuh.
+        segments = segment_query(query)
+        if _content_tokens(tokens) and tokens not in segments:
+            # Pesan tanpa pemisah jelas tetap dinilai sebagai satu kesatuan.
+            segments.append(tokens)
         selected = []
         for row in rows:
             if row["score"] > score_ceiling:
                 continue
-            relevance = relevance_score(tokens, row, vocabulary)
+            relevance = best_segment_relevance(segments, row, vocabulary)
             # None = query tanpa kata isi / tanpa kata yang dikenal korpus.
             # Jangan menebak relevansi; tolak.
             if relevance is None or relevance < relevance_threshold:
