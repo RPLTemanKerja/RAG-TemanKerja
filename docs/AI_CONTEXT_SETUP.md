@@ -16,8 +16,7 @@
 >     ├── REQUIREMENTS_AND_DECISIONS.md
 >     ├── ROADMAP.md
 >     ├── NAVIGATION.md
->     └── references/
->         └── doktek-rpl-1.pdf       (dokumen baseline RPL)
+>     └── DOKUMENTASI_RPL.md         (transkripsi baseline RPL)
 > ```
 >
 > Instruksi pemasangan di bawah dipertahankan sebagai catatan historis.
