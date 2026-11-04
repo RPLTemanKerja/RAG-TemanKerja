@@ -12,7 +12,7 @@ Bangun aplikasi web **Chatbot RAG Ketenagakerjaan** untuk membantu pekerja memah
 4. `docs/REQUIREMENTS_AND_DECISIONS.md` — peta requirement, usulan, keputusan yang belum disetujui.
 5. `docs/ROADMAP.md` — rencana perbaikan RAG: prototype dan product final.
 6. `docs/NAVIGATION.md` — struktur navigasi aktual vs rencana.
-7. `docs/references/doktek-rpl-1.pdf` — dokumen baseline RPL (sumber requirement resmi).
+7. `docs/DOKUMENTASI_RPL.md` — transkripsi Markdown dokumen baseline RPL (sumber requirement resmi).
 8. `README.md`, manifest dependency, struktur source, migration, konfigurasi, dan test aktual.
 
 Dokumen perencanaan **tidak membuktikan implementasi**. Source code dan tests adalah bukti kondisi saat ini; dokumen RPL adalah baseline kebutuhan. Jika bertentangan, **laporkan konflik**, jangan diam-diam mengubah requirement.

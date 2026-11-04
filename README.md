@@ -129,7 +129,7 @@ sebagian; status keberlakuan setiap pasal harus diperiksa pada sumber resmi.
 | [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) | Tahapan MVP dan *quality gate* |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Rencana perbaikan RAG: prototype & product final |
 | [`docs/NAVIGATION.md`](docs/NAVIGATION.md) | Struktur navigasi aplikasi (aktual vs rencana) |
-| [`docs/references/`](docs/references/) | Dokumen baseline RPL (PDF) |
+| [`docs/DOKUMENTASI_RPL.md`](docs/DOKUMENTASI_RPL.md) | Transkripsi Markdown dokumen baseline RPL (FR/NFR/UC/UML/API) |
 | [`HANDOFF.md`](HANDOFF.md) | Status teknis terkini, audit, dan utang teknis |
 
 ---
