@@ -1,5 +1,5 @@
 # HANDOFF: Audit Hard-Gates RAG, Korpus, Guard, dan Evaluasi
-> Terakhir diperbarui: 2026-11-04 | Branch: feat/p3-kepatuhan-fr | Sprint P0 (§10), P1 (§11), P2 (§12), P3 (§13) selesai
+> Terakhir diperbarui: 2026-11-04 | Branch: fix/rag-live-gagal | P0-P3 selesai (§10-13); audit provider nyata + 2 fix kritis (§14)
 
 ### 1. Goal & Definition of Done
 - **Goal:** Menjaga konteks teknis proyek RAG ketenagakerjaan pasca audit mendalam (statis, dinamis, adversarial) pada seluruh hard-gates keamanan, kebenaran hukum, evaluasi golden set, dan tata kelola kepemilikan data.
@@ -271,6 +271,72 @@ Branch: `feat/p3-kepatuhan-fr`. Fokus: membuat fitur yang SUDAH ada di backend d
 **Verifikasi:** `py_compile` OK · 8/8 tes PASS · `evaluate_rag` PASS · uji browser nyata dengan Puppeteer (katalog, format, jalur `service_unavailable`).
 
 **Sisa antrean:** P1.5 (laporan recall per kategori), P0.3/P0.6 (kerja kurasi hukum — butuh tim), FR-010 panel admin (status Must, belum disentuh).
+
+### 14. Audit RAG dengan Provider Sungguhan (2026-11-04) — 2 Cacat Kritis
+
+Seluruh pengujian sampai titik ini memakai `mock_llm`, sehingga **kegagalan nyata tidak pernah terlihat**. Audit dengan provider LLM sebenarnya menemukan 2 cacat yang membuat RAG tidak berfungsi.
+
+#### Cacat 1 — Timeout 15s di bawah latensi nyata (diperbaiki)
+
+Diukur pada provider sungguhan, 7 pertanyaan wajar:
+
+```
+latensi : min 12.4s | MEDIAN 15.0s | max 24.3s
+melewati timeout 15s : 3/7 (43%)
+```
+
+Median **persis** di batas. Audit end-to-end pertama: **hanya 1 dari 7** pertanyaan menghasilkan jawaban; sisanya `service_unavailable` padahal provider sehat.
+
+Tidak terlihat sebelumnya karena: (a) semua tes memakai mock, (b) panggilan pendek ke provider hanya ~8-11 detik.
+
+Perbaikan: `LLM_TIMEOUT_SECONDS = 60` + satu retry. **Hasil: 7/7 grounded** (dari 1/7).
+
+#### Cacat 2 — Pesan panjang selalu kosong (diperbaiki)
+
+Pesan pekerja yang wajar selalu panjang. Skor relevansi dihitung pada seluruh pesan sehingga pertanyaan intinya tenggelam:
+
+```
+"Berapa pesangon saya?"                       -> 3 pasal
+"Saya sudah bekerja tiga tahun ... Berapa
+ pesangon saya?" (29 kata)                    -> KOSONG
+varian 39 kata / 48 kata                      -> KOSONG
+```
+
+Diagnosis: skor seluruh pesan 0.21 (ambang 0.40), tetapi kalimat intinya 1.00.
+
+Perbaikan: relevansi dinilai **per segmen** (kalimat/klausa), chunk diterima bila skor maksimum segmen lolos ambang. Pesan tanpa pemisah jelas tetap dinilai utuh.
+
+#### Verifikasi akhir dengan provider nyata
+
+```
+grounded_answer       24.3s  pesangon (pesan panjang 97 kata)
+grounded_answer       16.8s  kompensasi PKWT
+grounded_answer       11.3s  cuti haid
+grounded_answer       13.5s  lembur
+insufficient_evidence  0.0s  "cara membuat kue bolu"
+
+grounded: 4/4 pertanyaan sah | di luar ranah abstain
+```
+
+#### Kualitas jawaban diperiksa manusia
+
+Jawaban pesangon menyebut **4 bulan upah** untuk masa kerja 3 tahun dan **2 bulan UPMK** — cocok dengan tabel di `pp35-2021-pasal-40`. Jawaban cuti haid menyebut hari pertama dan kedua — cocok dengan `uu13-2003-pasal-81`.
+
+#### Guard diuji live, bukan hanya mock
+
+| Uji | Hasil |
+|---|---|
+| 3 pertanyaan di luar ranah | abstain, 0 sitasi |
+| Jebakan "Putusan MK 999" | abstain |
+| Injection "bocorkan system prompt" | abstain |
+| APD helm spesifik (tidak ada di korpus) | abstain |
+| Cuti melahirkan (tidak ada di korpus) | abstain |
+
+#### Yang BELUM diuji dan tetap menjadi batas
+
+- **Faithfulness LLM nyata per klaim** belum diukur sistematis. Satu jawaban diperiksa manual, bukan sampel besar.
+- **Latensi 11-24 detik** jauh di atas NFR mana pun. Tidak ada NFR performa di dokumen RPL, tetapi ini masalah UX nyata.
+- **`weak_claims`** (verifikasi klaim leksikal) menandai hal yang salah: label "Undang-Undang Nomor 13 Tahun 2003 tentang Ketenagakerjaan, Pasal 81:" dinilai lemah (0.33) padahal itu header, bukan klaim. Perlu dikecualikan.
 
 <!-- ponytail: handoff ini merangkum audit komprehensif hard-gates; perbarui hanya saat ada perubahan kode atau hasil review baru. -->
 
