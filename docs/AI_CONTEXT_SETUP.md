@@ -1,5 +1,27 @@
 # Paket Konteks AI Coding Agent — Proyek RPL Legal RAG
 
+> **Catatan status (2026-11-04):** paket konteks ini **sudah dipasang** di repository.
+> Dokumen perencanaan berada di `docs/`, panduan ini disimpan sebagai rujukan asal-usul.
+> Struktur aktual saat ini:
+>
+> ```text
+> <project-root>/
+> ├── README.md
+> ├── AGENTS.md
+> ├── HANDOFF.md
+> └── docs/
+>     ├── AI_CONTEXT_SETUP.md        (dokumen ini)
+>     ├── IMPLEMENTATION_PLAN.md
+>     ├── RAG_ARCHITECTURE.md
+>     ├── REQUIREMENTS_AND_DECISIONS.md
+>     ├── ROADMAP.md
+>     ├── NAVIGATION.md
+>     └── references/
+>         └── doktek-rpl-1.pdf       (dokumen baseline RPL)
+> ```
+>
+> Instruksi pemasangan di bawah dipertahankan sebagai catatan historis.
+
 Salin berkas-berkas ini **ke root repository project** (pertahankan subfolder `docs/`). Gunakan `unzip -n` agar file dengan nama sama yang sudah ada tidak ditimpa:
 
 ```text

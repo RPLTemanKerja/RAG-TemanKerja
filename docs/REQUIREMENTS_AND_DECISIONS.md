@@ -4,7 +4,7 @@
 
 ## 1. Evidence priority
 
-1. Dokumen RPL baseline yang benar-benar diberikan tim (`Proyek RPL (1).md`, revisi 2.0).
+1. Dokumen RPL baseline yang benar-benar diberikan tim (`docs/references/doktek-rpl-1.pdf`, revisi 2.0).
 2. Keputusan terbaru yang dikonfirmasi tim/dosen/owner dan tercatat dengan tanggal.
 3. Repository/migration/tests aktual untuk status implementasi.
 4. Diskusi desain dan video/tutorial → inspirasi/usulan, bukan bukti requirement atau implementasi.
