@@ -116,7 +116,16 @@ Tanpa ini, semua demo berisiko gagal di laptop lain.
 
 > **P2.1 bukan NLI.** Ini overlap token, jauh lebih lemah dari entailment sejati — tapi menutup celah paling nyata dengan biaya nol dan deterministik. NLI asli masuk product final.
 
-**Ini sprint dengan dampak hukum terbesar.** Selama `_CITE_RE` lolos tanpa cek dukungan, seluruh FR-003 secara substansi belum terpenuhi meski secara kosmetik tampak terpenuhi.
+**✅ SELESAI 2026-11-04** (P2.1, P2.2, P2.3, P2.4) — lihat `HANDOFF.md` §12.
+
+Batasan yang **tetap berlaku dan tidak boleh diklaim tertutup**: penilai ini tidak menangkap klaim yang memakai kata dari bukti tetapi **dibalik maknanya**. Contoh yang lolos:
+
+```
+Bukti : "Pengusaha wajib membayar uang pesangon ..."
+Klaim : "Pengusaha tidak wajib membayar uang pesangon ..."   -> LOLOS
+```
+
+Deteksi negasi/entailment sejati memerlukan model NLI (F2). Hal yang sudah tertutup: klaim tanpa sandaran kata pada bukti, dan nomor pasal fiktif di narasi.
 
 ---
 
