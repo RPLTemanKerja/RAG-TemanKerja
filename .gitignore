@@ -38,3 +38,16 @@ Thumbs.db
 
 # Local tool outputs
 graphify-out/
+
+# Agent tooling lokal (skill pribadi, bukan artefak proyek)
+.agents/
+
+# Materi kuliah & berkas kerja pribadi (bukan artefak proyek)
+[[]MATERI*.md
+[[]MATERI*.pdf
+*MATERI*.pdf
+*MATERI*.md
+.doktek_img/
+
+# Salinan lokal; versi kanonik ada di docs/references/
+/doktek-rpl-1.pdf
