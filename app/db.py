@@ -84,9 +84,18 @@ def create_session(db_path: str = DEFAULT_DB_PATH, session_id: str | None = None
 
 
 def verify_session_token(db_path: str, session_id: str, token: str | None) -> bool:
+    """Verifikasi kepemilikan sesi. Gagal tertutup (fail-closed).
+
+    Sesi dengan token NULL (warisan skema lama) dan permintaan tanpa token
+    SELALU ditolak. Sebelumnya `row["token"] is None or ...` membuat sesi
+    warisan dapat diakses siapa pun yang mengetahui `session_id` saja.
+    """
+    if not token:
+        return False
     conn = get_db(db_path)
     try:
         row = conn.execute("SELECT token FROM sessions WHERE id = ?", (session_id,)).fetchone()
-        return bool(row) and (row["token"] is None or secrets.compare_digest(row["token"], token or ""))
+        stored = row["token"] if row else None
+        return bool(stored) and secrets.compare_digest(stored, token)
     finally:
         conn.close()

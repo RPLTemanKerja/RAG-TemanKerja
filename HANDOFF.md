@@ -1,5 +1,5 @@
 # HANDOFF: Audit Hard-Gates RAG, Korpus, Guard, dan Evaluasi
-> Terakhir diperbarui: 2026-11-04 | Branch: main | Audit lanjutan §8 ditambahkan
+> Terakhir diperbarui: 2026-11-04 | Branch: fix/p0-fondasi | Sprint P0 selesai (§10)
 
 ### 1. Goal & Definition of Done
 - **Goal:** Menjaga konteks teknis proyek RAG ketenagakerjaan pasca audit mendalam (statis, dinamis, adversarial) pada seluruh hard-gates keamanan, kebenaran hukum, evaluasi golden set, dan tata kelola kepemilikan data.
@@ -162,6 +162,27 @@ Repo disiapkan untuk kolaborasi tim (remote: `RPLTemanKerja/RAG-TemanKerja`). Ti
 **Branch aktif:** `feat/dokumentasi-md-dan-roadmap`. `main` di remote sudah menerima merge riwayat lokal (commit `8597541`). Branch tim `frontend-nextjs` (scaffold Next.js di `rag-temankerja/`) **tidak disentuh**.
 
 **Verifikasi pada commit ini:** `py_compile` OK · 8/8 tes PASS · `evaluate_rag.py` PASS · seluruh tautan markdown relatif valid · tidak ada PDF/DB/.env di tree.
+
+### 10. Sprint P0 — Fondasi & Kebenaran Hukum (SELESAI 2026-11-04)
+
+Branch: `fix/p0-fondasi`. Empat dari enam tugas P0 selesai; dua sisanya kerja kurasi hukum (lihat di bawah).
+
+| ID | Status | Commit | Bukti |
+|---|---|---|---|
+| P0.1 seed otomatis | ✅ SELESAI | `ef9ae99` | DB baru → `ensure_corpus()` = (3, 33); `/api/v1/laws` = 3 dokumen. DB terisi → (0, 0), kurasi manual utuh |
+| P0.2 `test_step6` mandiri | ✅ SELESAI | `fff8dd8` | DB dipindah → tes tetap PASS (sebelumnya `no such table: legal_chunks_fts`) |
+| P0.4 `service_unavailable` | ✅ SELESAI | `6238fb4` | Before: `insufficient_evidence` → After: `service_unavailable` |
+| P0.5 celah token | ✅ SELESAI | `b506b3e` | Before: token `None`/`''`/`'xyz'` semua **True** → After: semua **False** |
+| P0.3 persist metadata kurasi | ⏸ BELUM | — | Perlu kolom baru + perubahan seeder. Menunggu keputusan isi metadata |
+| P0.6 catatan MK 168/PUU-XXI/2023 | ⏸ BELUM | — | **Kerja hukum**, bukan coding. Butuh verifikasi teks amar oleh tim |
+
+**Catatan penting dari P0.4:** tes `test_step3.py` sebelumnya **mengunci perilaku bug** — ia mengharuskan outage provider menghasilkan `insufficient_evidence`. Tes diperbarui beserta alasannya di komentar.
+
+**Catatan penting dari P0.5:** `verify_session_token` lama mengembalikan `True` untuk token apa pun bila sesi bertoken NULL — bukan hanya untuk token kosong. Keputusan tim: sesi lama **tidak** dimigrasi, ditolak (fail-closed).
+
+**Regresi akhir P0:** `py_compile` OK · **8/8 PASS** · `evaluate_rag` PASS. Tidak ada perubahan kode UI; frontend sudah mengirim token via header.
+
+**Belum dikerjakan (antrean berikutnya):** P0.3, P0.6, lalu Sprint P1 (P1.4 audit gold label **wajib duluan**, lalu ambang skor, field weighting, leksikon sinonim), Sprint P2 (verifikasi dukungan klaim), Sprint P3 (kepatuhan FR di UI).
 
 <!-- ponytail: handoff ini merangkum audit komprehensif hard-gates; perbarui hanya saat ada perubahan kode atau hasil review baru. -->
 
