@@ -13,11 +13,20 @@ env/
 .env.*
 !.env.example
 
-# Node/Frontend
+# Node/Frontend (termasuk scaffold Next.js di rag-temankerja/)
 node_modules/
 dist/
 .next/
+out/
 build/
+coverage/
+.pnp
+.pnp.js
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+*.tsbuildinfo
+next-env.d.ts
 
 # Database / vector stores / local dumps
 *.sqlite3
