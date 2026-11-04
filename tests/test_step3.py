@@ -6,6 +6,7 @@ Usage: python3 tests/test_step3.py  (exit code 0 on success)
 import os
 import sys
 from pathlib import Path
+from unittest.mock import patch
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -116,6 +117,30 @@ def main() -> None:
         assert r["citations"] == [], r
         assert "belum menemukan dasar hukum" not in r["assistant_message"], r
         print("4) unavailable provider -> service_unavailable (bukan insufficient_evidence)")
+
+        # Timeout provider harus cukup untuk prompt RAG nyata. Diukur pada
+        # provider sebenarnya: median 15.0s, maksimum 24.3s untuk prompt
+        # ~4.2k karakter. Nilai lama 15s membuat ~43% permintaan gagal.
+        import app.rag as _rag
+        assert _rag.LLM_TIMEOUT_SECONDS >= 60, _rag.LLM_TIMEOUT_SECONDS
+
+        # Satu retry: kegagalan sesekali provider tidak boleh langsung
+        # dilaporkan sebagai layanan mati.
+        attempts = {"n": 0}
+        real_run = _rag.subprocess.run
+
+        def flaky(cmd, **kwargs):
+            attempts["n"] += 1
+            if attempts["n"] == 1:
+                raise _rag.subprocess.TimeoutExpired(cmd, kwargs.get("timeout", 0))
+            return real_run(["printf", '{"choices":[{"message":{"content":"PULIH"}}]}'],
+                            capture_output=True, text=True, check=True)
+
+        with patch("app.rag.subprocess.run", side_effect=flaky):
+            out = _rag._call_9router("prompt")
+        assert out == "PULIH", out
+        assert attempts["n"] == 2, attempts
+        print(f"4b) timeout={_rag.LLM_TIMEOUT_SECONDS}s dan retry memulihkan kegagalan sesekali")
 
         if os.getenv("LIVE_PROVIDER_SMOKE") == "1":
             r = generate_grounded_answer(QUESTION, db_path=db)

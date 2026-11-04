@@ -16,6 +16,10 @@ from app.verify import (substantive_claims, unsupported_article_references,
 
 MODEL = "ag/gemini-3.8-flash-high"
 
+# Diukur pada prompt RAG nyata: median 15.0 detik, maksimum 24.3 detik.
+# Nilai lama 15 detik membuat ~43% permintaan gagal. Lihat _call_9router.
+LLM_TIMEOUT_SECONDS = 60
+
 INSUFFICIENT = (
     "Saya belum menemukan dasar hukum yang sesuai dalam regulasi yang tersedia "
     "saat ini (PP 35/2021, UU 6/2023, dan UU 13/2003 untuk pasal yang dikurasi) untuk pertanyaan Anda. Disarankan berkonsultasi "
@@ -50,15 +54,39 @@ _SYSTEM_PROMPT = (
 
 
 def _call_9router(prompt: str, model: str = MODEL) -> str:
-    try:
-        out = subprocess.run(["nine-api", "chat", model, prompt], capture_output=True,
-                             text=True, check=True, timeout=15).stdout.strip()
-        try:  # nine-api returns a JSON envelope; unwrap to plain answer text
-            return json.loads(out)["choices"][0]["message"]["content"].strip()
-        except (ValueError, KeyError, IndexError, TypeError, AttributeError):
-            return out
-    except (subprocess.TimeoutExpired, subprocess.CalledProcessError, FileNotFoundError):
-        return json.dumps({"status": "provider_unavailable", "assistant_message": INSUFFICIENT})
+    """Panggil gateway LLM dengan timeout yang cukup dan satu retry.
+
+    Timeout lama 15 detik TIDAK CUKUP. Diukur pada prompt RAG nyata
+    (~4.2k karakter, ~5.6k token usage) terhadap provider sebenarnya:
+
+        n=7 | min 12.4s | median 15.0s | max 24.3s
+        melewati batas 15s: 3/7 (43%)
+
+    Karena median persis di batas, sekitar separuh permintaan gagal dan
+    dilaporkan sebagai `service_unavailable` -- padahal providernya sehat.
+    Prompt pendek ("Balas satu kata: OK") hanya ~8-11s, sehingga masalah ini
+    tidak terlihat saat menguji jalur provider secara terpisah.
+
+    Batas dinaikkan ke 60s (masih jauh di bawah stall 20 menit) dan
+    diberi SATU retry: kegagalan sesekali pada provider jaringan adalah
+    hal biasa, dan satu percobaan ulang jauh lebih murah daripada
+    menampilkan kegagalan layanan kepada pengguna.
+    """
+    last_error = None
+    for attempt in range(2):  # percobaan pertama + 1 retry
+        try:
+            out = subprocess.run(["nine-api", "chat", model, prompt], capture_output=True,
+                                 text=True, check=True, timeout=LLM_TIMEOUT_SECONDS).stdout.strip()
+            try:  # nine-api returns a JSON envelope; unwrap to plain answer text
+                return json.loads(out)["choices"][0]["message"]["content"].strip()
+            except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+                return out
+        except (subprocess.TimeoutExpired, subprocess.CalledProcessError, FileNotFoundError) as exc:
+            last_error = exc
+            if attempt == 0:
+                continue
+    return json.dumps({"status": "provider_unavailable", "assistant_message": INSUFFICIENT,
+                       "error": type(last_error).__name__ if last_error else "unknown"})
 
 
 ask_llm = _call_9router
