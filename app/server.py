@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from urllib.parse import parse_qs, urlsplit
 
 from app.db import DEFAULT_DB_PATH, create_session, get_db, init_db, verify_session_token
+from app.documents import build_bipartite_draft, build_lbh_summary
 from app.rag import generate_grounded_answer
 from app.retriever import search_law
 
@@ -142,7 +143,7 @@ class ApiHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path, _ = self._path()
-        if path != "/api/v1/chat":
+        if path not in ("/api/v1/chat", "/api/v1/documents/draft"):
             return self._send(404, {"error": "not_found"})
         try:
             length = int(self.headers.get("Content-Length") or 0)
@@ -154,6 +155,8 @@ class ApiHandler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
         except (ValueError, UnicodeDecodeError):
             return self._send(400, {"error": "invalid_json"})
+        if path == "/api/v1/documents/draft":
+            return self._handle_draft(payload)
         message = payload.get("message")
         if not isinstance(message, str) or not message.strip():
             return self._send(400, {"error": "message_required"})
@@ -174,7 +177,11 @@ class ApiHandler(BaseHTTPRequestHandler):
                 conn.execute("INSERT INTO messages (id, session_id, role, content)"
                              " VALUES (?, ?, 'user', ?)",
                              (str(uuid.uuid4()), sid, message))
-            ans = generate_grounded_answer(message, history=history, db_path=DB_PATH)
+            requested_format = payload.get("response_format")
+            if requested_format is not None and not isinstance(requested_format, str):
+                return self._send(400, {"error": "response_format_must_be_string"})
+            ans = generate_grounded_answer(message, history=history, db_path=DB_PATH,
+                                           response_format=requested_format or "panduan")
             with conn:
                 conn.execute("INSERT INTO messages (id, session_id, role, content, citations)"
                              " VALUES (?, ?, 'assistant', ?, ?)",
@@ -183,6 +190,28 @@ class ApiHandler(BaseHTTPRequestHandler):
         finally:
             conn.close()
         return self._send(200, {"session_id": sid, "session_token": session_token, **ans})
+
+    def _handle_draft(self, payload: dict):
+        """FR-004 / FR-008: susun draf bipartit atau ringkasan LBH.
+
+        Consent wajib eksplisit (`consent is True`); tanpa itu `documents.py`
+        mengembalikan `consent_required`. Tidak ada pengiriman otomatis ke
+        siapa pun -- hasilnya hanya untuk diunduh/dibagikan pengguna sendiri.
+        """
+        kind = payload.get("kind") or "bipartit"
+        facts = payload.get("facts") or {}
+        if not isinstance(facts, dict):
+            return self._send(400, {"error": "facts_must_be_object"})
+        if kind == "lbh":
+            result = build_lbh_summary(facts, payload.get("unknown"), payload.get("consent") is True)
+        elif kind == "bipartit":
+            citations = payload.get("citations") or []
+            if not isinstance(citations, list):
+                return self._send(400, {"error": "citations_must_be_array"})
+            result = build_bipartite_draft(facts, citations, payload.get("consent") is True)
+        else:
+            return self._send(400, {"error": "unknown_kind"})
+        return self._send(200, {"kind": kind, **result})
 
 
 def make_server(host: str = "127.0.0.1", port: int = 8000) -> ThreadingHTTPServer:

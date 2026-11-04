@@ -38,7 +38,7 @@ def main() -> None:
     seed(db)
     srv.DB_PATH = db
     if not hasattr(srv.ApiHandler, "_t4_mocked"):
-        srv.generate_grounded_answer = lambda message, history=None, db_path=None: {
+        srv.generate_grounded_answer = lambda message, history=None, db_path=None, response_format="panduan": {
             "answer_kind": "grounded_answer",
             "assistant_message": f"Jawaban mock untuk: {message}",
             "citations": [{"chunk_id": "pp35-2021-pasal-40", "document_title": "PP 35/2021",
@@ -95,6 +95,40 @@ def main() -> None:
     s, _, _ = req(conn(), "GET", "/api/v1/sessions/does-not-exist")
     assert s == 404, s
     print("7) 404 ok")
+
+    # FR-011: katalog regulasi harus dapat dibaca tanpa mengetik apa pun.
+    s, _, laws = req(conn(), "GET", "/api/v1/laws")
+    assert s == 200 and isinstance(laws, list) and laws, (s, laws)
+    assert all({"id", "title", "type", "number", "year", "status"} <= set(law) for law in laws), laws
+    print("8) FR-011 katalog mengembalikan daftar peraturan ->", [law["id"] for law in laws])
+
+    # FR-004 / FR-008: dokumen domain kini terjangkau lewat HTTP.
+    facts = {"pekerja": "A", "pemberi_kerja": "B", "pokok_masalah": "upah belum dibayar",
+             "kronologi": "dua bulan", "permintaan": "perundingan bipartit"}
+    s, _, body = req(conn(), "POST", "/api/v1/documents/draft",
+                     {"kind": "bipartit", "facts": facts})
+    assert s == 200 and body["status"] == "consent_required", (s, body)
+    assert body["consent"] is False and body["retention"] == "none", body
+    print("9) FR-004 tanpa consent -> consent_required, tidak ada artefak dibuat")
+
+    s, _, body = req(conn(), "POST", "/api/v1/documents/draft",
+                     {"kind": "bipartit", "facts": facts, "consent": True, "citations": []})
+    assert s == 200 and body["consent"] is True, (s, body)
+    assert body["legal_status"] == "insufficient_evidence", body
+    assert body["delivery"] == "user_download_or_share_only", body
+    print("10) FR-004 dengan consent -> draf dibuat, tanpa sitasi abstain hukum")
+
+    s, _, body = req(conn(), "POST", "/api/v1/documents/draft",
+                     {"kind": "lbh", "facts": {"alias": "A", "masalah": "upah"},
+                      "consent": True})
+    assert s == 200 and body["kind"] == "lbh", (s, body)
+    assert body["delivery"] == "user_download_or_share_only", body
+    print("11) FR-008 ringkasan LBH terjangkau lewat HTTP")
+
+    s, _, body = req(conn(), "POST", "/api/v1/documents/draft",
+                     {"kind": "tidak-ada", "facts": {}})
+    assert s == 400, (s, body)
+    print("12) kind tidak dikenal ditolak")
 
     httpd.shutdown()
     shutil.rmtree(tmp, ignore_errors=True)
