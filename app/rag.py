@@ -164,7 +164,23 @@ def _has_unsupported_specific_context(user_message: str, history: list[dict] | N
         _is_unsupported_specific(m.get("content", "")) for m in _recent_history(history)))
 
 
-def _build_prompt(user_message: str, chunks: list[dict], history: list[dict] | None = None) -> str:
+FORMATS = {
+    "ringkasan": ("Ringkasan Masalah", "Dasar Hukum Resmi"),
+    "panduan": ("Ringkasan Masalah", "Dasar Hukum Resmi", "Langkah Konkret"),
+}
+DEFAULT_FORMAT = "panduan"
+
+
+def _format_sections(response_format: str) -> str:
+    """FR-009: bagian wajib bergantung pada format yang diminta pengguna."""
+    sections = FORMATS.get(response_format, FORMATS[DEFAULT_FORMAT])
+    if len(sections) == 2:
+        return "Ringkasan Masalah dan Dasar Hukum Resmi"
+    return "Ringkasan Masalah, Dasar Hukum Resmi, dan Langkah Konkret"
+
+
+def _build_prompt(user_message: str, chunks: list[dict], history: list[dict] | None = None,
+                  response_format: str = DEFAULT_FORMAT) -> str:
     ctx = "\n\n".join(
         f"[ID: {c['chunk_id']}] {c['document_title']} — {c['article']} "
         f"({c['topic']}): {c['content']}" for c in chunks)
@@ -173,8 +189,7 @@ def _build_prompt(user_message: str, chunks: list[dict], history: list[dict] | N
         'Kamu adalah asisten informasi ketenagakerjaan Indonesia "Teman Kerja".\n'
         f"{_SYSTEM_PROMPT}\n"
         "Jawab HANYA berdasarkan bukti konteks yang diberikan di bawah.\n"
-        "Wajib gunakan format 3 bagian: Ringkasan Masalah, Dasar Hukum Resmi, "
-        "dan Langkah Konkret.\n"
+        f"Wajib gunakan format bagian: {_format_sections(response_format)}.\n"
         "Pada baris paling akhir, tulis tag: [CITED_CHUNKS: chunk_id_1, chunk_id_2] "
         "yang hanya mengambil ID dari konteks yang benar-benar relevan.\n\n"
         f"RINGKASAN RIWAYAT (2–3 turn terakhir):\n{summary}\n\n"
@@ -197,9 +212,34 @@ def _provider_failed(raw: str) -> bool:
     return isinstance(payload, dict) and payload.get("status") == "provider_unavailable"
 
 
+def _document_version(chunk: dict) -> str:
+    """Identitas versi dokumen dari data yang BENAR-BENAR ada di korpus.
+
+    Tidak mengarang nomor versi. Yang dipakai: jenis + nomor + tahun peraturan,
+    karena itulah identitas yang tercatat di `legal_documents`. Bila kolom versi
+    hasil kurasi sudah tersedia (lihat ROADMAP P0.3), nilai itu yang dipakai.
+    """
+    curated = chunk.get("document_version") or chunk.get("version")
+    if curated:
+        return str(curated)
+    parts = [chunk.get("document_type"), chunk.get("document_number"),
+             chunk.get("document_year")]
+    label = " ".join(str(p) for p in parts if p)
+    return f"{label} (identitas dari korpus)" if label else "tidak tercatat"
+
+
+def _document_provenance(chunk: dict) -> str:
+    """Sumber asal yang dapat diperiksa, bukan URL karangan."""
+    curated = chunk.get("provenance")
+    if curated:
+        return str(curated)
+    url = chunk.get("official_url") or chunk.get("source_url")
+    return f"korpus terkurasi: {url}" if url else "korpus terkurasi (URL tidak tercatat)"
+
+
 def generate_grounded_answer(user_message: str, history: list[dict] = None,
                               db_path: str = "data/teman_kerja.db",
-                              llm_fn=None) -> dict:
+                              llm_fn=None, response_format: str = DEFAULT_FORMAT) -> dict:
     needs_clarification = _needs_clarification(user_message)
     clarification = (" Agar penjelasan lebih tepat, mohon sebutkan masa kerja dan apakah statusnya "
                      "PKWT (kontrak) atau PKWTT (tetap).") if needs_clarification else ""
@@ -210,7 +250,7 @@ def generate_grounded_answer(user_message: str, history: list[dict] = None,
     if not chunks:
         return {"answer_kind": "insufficient_evidence", "assistant_message": INSUFFICIENT + clarification,
                 "citations": [], "needs_clarification": needs_clarification}
-    raw = (llm_fn or ask_llm)(_build_prompt(user_message, chunks, history))
+    raw = (llm_fn or ask_llm)(_build_prompt(user_message, chunks, history, response_format))
     if _provider_failed(raw):
         return {"answer_kind": "service_unavailable", "assistant_message": SERVICE_UNAVAILABLE,
                 "citations": [], "needs_clarification": False}
@@ -222,6 +262,15 @@ def generate_grounded_answer(user_message: str, history: list[dict] = None,
                  "article": c["article"], "paragraph": c.get("paragraph", ""),
                  "topic": c["topic"], "content": c["content"],
                  "official_url": c.get("official_url"), "source_url": c.get("source_url"),
+                 "document_type": c.get("document_type"),
+                 "document_number": c.get("document_number"),
+                 "document_year": c.get("document_year"),
+                 # `version` dan `provenance` adalah kontrak yang dibutuhkan
+                 # app/documents.py. Tanpa keduanya, build_bipartite_draft
+                 # selalu menghasilkan legal_basis kosong (terukur sebelumnya:
+                 # legal_basis count: 0 meski sitasi sah).
+                 "version": _document_version(c),
+                 "provenance": _document_provenance(c),
                  "verified_in_corpus": True}
                 for i in cited if (c := cmap.get(i)) is not None]
     if not verified:
@@ -253,7 +302,8 @@ def generate_grounded_answer(user_message: str, history: list[dict] = None,
                 "rejected_reason": "seluruh klaim tidak bersandar pada bukti yang disitasi"}
 
     result = {"answer_kind": "grounded_answer", "assistant_message": clean + clarification,
-              "citations": verified, "needs_clarification": needs_clarification}
+              "citations": verified, "needs_clarification": needs_clarification,
+              "response_format": response_format if response_format in FORMATS else DEFAULT_FORMAT}
     if unsupported:
         result["weak_claims"] = unsupported
     return result
