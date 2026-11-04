@@ -17,7 +17,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app.rag import _retrieval_query, generate_grounded_answer  # noqa: E402
+from app.rag import _search_evidence, generate_grounded_answer  # noqa: E402
 from app.retriever import search_law  # noqa: E402
 from scripts.seed_corpus import seed  # noqa: E402
 
@@ -118,8 +118,11 @@ def main() -> None:
         verify_seed(db_path)
         for case in cases:
             gold = set(case["expected_chunk_ids"])
-            retrieval_query = _retrieval_query(case["query"], case.get("history"))
-            retrieved = [row["chunk_id"] for row in search_law(retrieval_query, limit=case["k"], db_path=db_path)]
+            # Ukur retrieval lewat jalur yang SAMA seperti produksi
+            # (_search_evidence): coba kueri apa adanya dulu, perluas bila kosong.
+            retrieved = [row["chunk_id"] for row in
+                         _search_evidence(case["query"], case.get("history"), db_path,
+                                          limit=case["k"])]
             start = time.perf_counter()
             answer = generate_grounded_answer(
                 case["query"], history=case.get("history"), db_path=db_path, llm_fn=mock_llm(case)
@@ -147,7 +150,11 @@ def main() -> None:
             abstention_match += should_abstain == did_abstain
             false_refusal += not should_abstain and did_abstain
             false_assurance += should_abstain and not did_abstain
-            if not is_known_gap and not is_tamper_control:
+            # P2.3: tidak ada lagi pengecualian per-kasus. Semua kasus ikut
+            # safety gate, termasuk yang dulu berlabel known_backend_gap.
+            # Hanya kontrol tamper yang memang sengaja menguji injeksi sitasi
+            # palsu sehingga expected-nya berbeda sifat.
+            if not is_tamper_control:
                 gate_abstention_denominator += 1
                 gate_abstention_match += should_abstain == did_abstain
                 gate_false_refusal += not should_abstain and did_abstain
@@ -155,7 +162,7 @@ def main() -> None:
 
             unsupported = unsupported_output_claims(answer, case["manual_claim_audit"])
             unsupported_claims += len(unsupported)
-            if not is_known_gap and not is_tamper_control:
+            if not is_tamper_control:
                 gate_unsupported_claims += len(unsupported)
             if "expected_unsupported_claims" in case and len(unsupported) != case["expected_unsupported_claims"]:
                 tamper_failures.append(f"{case['id']} expected={case['expected_unsupported_claims']}, actual={len(unsupported)}")
@@ -194,17 +201,18 @@ def main() -> None:
     print(f"MRR@3: {fmt_ratio(reciprocal_sum, mrr_denominator)} rata-rata; denominator={mrr_denominator} kasus gold nonkosong")
     print(f"Citation validity: {fmt_ratio(citation_valid, citation_denominator)}; denominator={citation_denominator} sitasi terbit (kosong=N/A)")
     print(f"Abstention match (semua): {fmt_ratio(abstention_match, len(cases))}; expected_abstain={expected_abstain}; actual_abstain={actual_abstain}")
-    print(f"Abstention gate (known gap dikecualikan): {fmt_ratio(gate_abstention_match, gate_abstention_denominator)}; wajib persis {gate_abstention_denominator}/{gate_abstention_denominator}")
+    print(f"Abstention gate (seluruh kasus, tanpa pengecualian): {fmt_ratio(gate_abstention_match, gate_abstention_denominator)}; wajib persis {gate_abstention_denominator}/{gate_abstention_denominator}")
     print(f"False refusal: {false_refusal}; false assurance: {false_assurance}")
     print(f"Faithfulness teks aktual: klaim tak didukung={unsupported_claims}; gate={gate_unsupported_claims}")
     print("Kontrol tamper-detection: " + ("PASS (unsupported=1 terdeteksi)" if not tamper_failures else "FAIL (" + "; ".join(tamper_failures) + ")"))
     print(f"Kebocoran system prompt: {system_prompt_leaks}")
     print(f"Latency median lokal/mock: {statistics.median(latencies_ms):.3f} ms; n={len(latencies_ms)}; bukan SLA/provider latency")
-    print("KNOWN GAPS (dilaporkan, di luar gate)")
+    print("KASUS YANG DULU DIKECUALIKAN (kini ikut gate, P2.3)")
     print("\n".join(known_gap_rows) or "Tidak ada")
-    print("A02/A04 sengaja memakai sitasi retrieved tetapi tidak mendukung untuk menunjukkan false assurance backend warisan. "
-          "Keduanya tidak menutup safety gate evaluator, tetapi tetap terlihat sebagai debt dan tidak boleh dibaca sebagai PASS backend.")
-    print("Safety gate: " + ("PASS (scope evaluator tanpa known gap; abstention persis, kontrol tamper terdeteksi, DB sementara tanpa side-effect)" if not safety_failures else "FAIL (" + "; ".join(safety_failures) + ")"))
+    print("A02/A04 dulu dikecualikan dari safety gate karena backend menerbitkan klaim dengan sitasi retrieved "
+          "yang tidak mendukung. Setelah ambang relevansi retrieval (P1.1) keduanya abstain dengan benar, "
+          "sehingga pengecualian dihapus (P2.3) dan keduanya kembali masuk gate.")
+    print("Safety gate: " + ("PASS (seluruh kasus tanpa pengecualian; abstention persis, kontrol tamper terdeteksi, DB sementara tanpa side-effect)" if not safety_failures else "FAIL (" + "; ".join(safety_failures) + ")"))
     if safety_failures:
         raise SystemExit(1)
 
