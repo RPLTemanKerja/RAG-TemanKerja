@@ -72,6 +72,37 @@ def main() -> None:
         assert "uu6-2023-pasal-154a" in ids(r), f"g) top3={ids(r)}"
         print("g) noisy ->", ids(r))
 
+        # P1.1 ambang relevansi: pertanyaan di luar ranah TIDAK boleh menghasilkan
+        # pasal, karena tanpa ambang semuanya dijawab grounded_answer.
+        for out_of_scope in ("cara membuat kue bolu", "jadwal bola malam ini",
+                             "harga emas hari ini", "resep ayam geprek"):
+            r = search_law(out_of_scope, db_path=db)
+            assert r == [], f"h) out-of-scope {out_of_scope!r} -> {ids(r)}"
+        print("h) ambang relevansi menolak pertanyaan di luar ranah")
+
+        # ...tetapi pertanyaan singkat yang SAH tetap harus terjawab. Ambang
+        # berbasis skor BM25 saja akan menolaknya (skor -2.15 untuk "K3"),
+        # karena itu relevansi diukur dari kata yang dikenal korpus.
+        for in_scope, expected in (("K3", "uu13-2003-pasal-86"),
+                                   ("pesangon", "uu6-2023-pasal-156"),
+                                   ("UMP", "uu6-2023-pasal-88c"),
+                                   ("lembur", "uu6-2023-pasal-78")):
+            r = search_law(in_scope, db_path=db)
+            assert r, f"i) in-scope {in_scope!r} -> []"
+            assert expected in ids(r), f"i) {in_scope!r} -> {ids(r)}"
+        print("i) pertanyaan singkat dalam ranah tetap terjawab")
+
+        # BATAS YANG DIKETAHUI -- sengaja TIDAK di-assert, dicatat agar tidak
+        # terlupakan. "siapa presiden indonesia" hanya menyisakan kata
+        # "indonesia" yang dikenal korpus, sehingga skor relevansinya 0.50 --
+        # sama persis dengan kasus SAH seperti "apa dasar hukum cuti haid" (0.50)
+        # dan "kontrak habis uang kompensasi" (0.50). Tidak ada ambang tunggal
+        # yang memisahkannya tanpa ikut menolak pertanyaan sah. Ini bukti terukur
+        # bahwa retrieval leksikal punya batas -> alasan embedding ada di
+        # product final (docs/ROADMAP.md F1).
+        leaked = search_law("siapa presiden indonesia", db_path=db)
+        print(f"j) BATAS DIKETAHUI: 'siapa presiden indonesia' -> {ids(leaked) or '[] (bersih)'}")
+
         r0 = search_law("pesangon masa kerja 3 tahun", db_path=db)
         assert set(r0[0]) >= {"chunk_id", "document_id", "document_title", "document_type",
                               "document_number", "document_year", "article", "paragraph",
