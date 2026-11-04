@@ -118,7 +118,9 @@ class ApiHandler(BaseHTTPRequestHandler):
                 if not conn.execute("SELECT id FROM sessions WHERE id = ?",
                                     (sid,)).fetchone():
                     return self._send(404, {"error": "session_not_found"})
-                token = self.headers.get("X-Session-Token") or qs.get("token", [""])[0]
+                # Token hanya diterima lewat header. Query string ikut tercatat di
+                # access log browser/proxy dan riwayat Referer, jadi tidak dipakai.
+                token = self.headers.get("X-Session-Token")
                 if not verify_session_token(DB_PATH, sid, token):
                     return self._send(403, {"error": "Unauthorized session access"})
                 msgs = conn.execute(
@@ -156,7 +158,8 @@ class ApiHandler(BaseHTTPRequestHandler):
         if not isinstance(message, str) or not message.strip():
             return self._send(400, {"error": "message_required"})
         sid = payload.get("session_id")
-        session_token = self.headers.get("X-Session-Token") or payload.get("session_token")
+        # Sama seperti GET: token hanya dari header, tidak dari body/query.
+        session_token = self.headers.get("X-Session-Token")
         if sid and not verify_session_token(DB_PATH, sid, session_token):
             return self._send(403, {"error": "Forbidden: invalid session token"})
         if not sid:

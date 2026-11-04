@@ -59,6 +59,37 @@ def main() -> None:
         status, payload = request(port, "GET", f"/api/v1/sessions/{sid}", headers={"X-Session-Token": token})
         assert status == 200 and payload["session_id"] == sid, (status, payload)
         print("2) session token isolation ok")
+
+        # Token lewat query string / body dapat bocor via access log, riwayat Referer,
+        # dan proxy. Hanya header yang diterima.
+        status, payload = request(port, "GET", f"/api/v1/sessions/{sid}?token={token}")
+        assert status == 403, (status, payload)
+        status, payload = request(port, "POST", "/api/v1/chat",
+                                  {"message": "lanjut", "session_id": sid, "session_token": token})
+        assert status == 403, (status, payload)
+        print("2b) token via query string dan body ditolak (hanya header)")
+
+        # Sesi warisan dengan token NULL tidak boleh dapat diakses siapa pun
+        # yang mengetahui session_id (sebelumnya bypass di verify_session_token).
+        from app.db import get_db, init_db, verify_session_token
+        legacy = "legacy-session-tanpa-token"
+        init_db(db).close()
+        conn = get_db(db)
+        try:
+            with conn:
+                conn.execute("INSERT INTO sessions (id, user_id, token) VALUES (?, 'anonymous', NULL)",
+                             (legacy,))
+        finally:
+            conn.close()
+        assert verify_session_token(db, legacy, None) is False
+        assert verify_session_token(db, legacy, "") is False
+        assert verify_session_token(db, legacy, "apa-saja") is False
+        status, payload = request(port, "GET", f"/api/v1/sessions/{legacy}")
+        assert status == 403, (status, payload)
+        status, payload = request(port, "GET", f"/api/v1/sessions/{legacy}",
+                                  headers={"X-Session-Token": ""})
+        assert status == 403, (status, payload)
+        print("2c) sesi token NULL selalu ditolak (fail-closed)")
         httpd.shutdown()
 
         for error in (subprocess.TimeoutExpired(["nine-api"], 15),
