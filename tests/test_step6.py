@@ -105,6 +105,31 @@ def run(db_path: str) -> None:
     assert r["citations"][0]["chunk_id"] == "pp35-2021-pasal-15", r
     print("9) jawaban yang bersandar pada bukti tetap grounded_answer")
 
+    # FR-009: format keluaran dapat dipilih. Prompt harus meminta bagian yang
+    # sesuai, dan format tak dikenal harus JATUH ke default (bukan crash).
+    import re as _re
+
+    def _capture(prompt):
+        match = _re.search(r"format bagian: ([^.\n]+)", prompt)
+        _capture.sections = match.group(1) if match else ""
+        return ("Ringkasan Masalah: Pasal 15 mengatur hak kompensasi bagi pekerja PKWT "
+                "yang berakhir masa kerjanya.\n[CITED_CHUNKS: pp35-2021-pasal-15]")
+
+    r = generate_grounded_answer("uang kompensasi PKWT saya belum dibayar", db_path=db_path,
+                                 llm_fn=_capture, response_format="ringkasan")
+    assert r["answer_kind"] == "grounded_answer", r
+    assert r["response_format"] == "ringkasan", r
+    assert "Langkah Konkret" not in _capture.sections, _capture.sections
+
+    r = generate_grounded_answer("uang kompensasi PKWT saya belum dibayar", db_path=db_path,
+                                 llm_fn=_capture, response_format="panduan")
+    assert "Langkah Konkret" in _capture.sections, _capture.sections
+
+    r = generate_grounded_answer("uang kompensasi PKWT saya belum dibayar", db_path=db_path,
+                                 llm_fn=_capture, response_format="tidak-dikenal")
+    assert r["response_format"] == "panduan", r
+    print("10) FR-009 format ringkasan/panduan dipilih, format asing jatuh ke default")
+
 
 def main() -> None:
     with TemporaryDirectory() as tmp:

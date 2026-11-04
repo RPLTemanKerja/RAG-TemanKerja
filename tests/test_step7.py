@@ -35,7 +35,7 @@ def main() -> None:
         db = str(Path(tmp) / "t7.db")
         seed(db)
         srv.DB_PATH = db
-        srv.generate_grounded_answer = lambda message, history=None, db_path=None: {
+        srv.generate_grounded_answer = lambda message, history=None, db_path=None, response_format="panduan": {
             "answer_kind": "grounded_answer", "assistant_message": "mock", "citations": [],
             "needs_clarification": False,
         }
