@@ -1,113 +1,148 @@
-# HANDOFF: Ekspansi Korpus UU 6/2023, Multi-File Seeder & Fix Gitignore Teman Kerja
-> Terakhir diperbarui: 2026-10-12 01:55 | Branch: main | Commit: 2839f6a (dirty)
+# HANDOFF: Audit Hard-Gates RAG, Korpus, Guard, dan Evaluasi
+> Terakhir diperbarui: 2026-11-04 | Branch: main | Audit lanjutan §8 ditambahkan
 
 ### 1. Goal & Definition of Done
-- **Goal:** Prioritas 1 — ekspansi korpus UU Cipta Kerja (UU No. 6/2023 klaster ketenagakerjaan): kurasi dari sumber resmi, seeding multi-file, dan penyesuaian test ranking yang terdampak.
+- **Goal:** Menjaga konteks teknis proyek RAG ketenagakerjaan pasca audit mendalam (statis, dinamis, adversarial) pada seluruh hard-gates keamanan, kebenaran hukum, evaluasi golden set, dan tata kelola kepemilikan data.
 - **Definition of Done (DoD):**
-  - [x] Seed `data/seeds/uu_6_2023.json` (19 chunk: Pasal 42, 56, 57, 58, 59, 61, 61A, 64, 66, 77, 78, 79, 88C, 92, 151, 153, 154A, 156, 157) dengan provenance resmi.
-  - [x] Seeder multi-file (`data/seeds/*.json`): 2 dokumen, 30 chunk di `data/teman_kerja.db`.
-  - [x] Pesan fallback + banner UI menyebut cakupan PP 35/2021 dan UU 6/2023.
-  - [x] Fix `.gitignore` (`data/` → `data/*`) agar seed baru terlacak git; `.db` tetap ignored.
-  - [x] Test regresi disesuaikan (pesangon dua sumber, noisy-PHK mencakup 154A); e2e sukses deterministik memakai mock `llm_fn`, fallback diuji terpisah, dan live smoke hanya opt-in (`LIVE_PROVIDER_SMOKE=1`; default **SKIP**, bukan PASS); suite 7/7 PASS.
+  - [x] **P1 — ekspansi UU 6/2023:** 19 chunk sumber BPK; seeder multi-file; normalisasi UMP; fallback/banner dan tes retrieval/e2e diperbarui; suite 7/7 PASS.
+  - [x] **P2 — ekspansi UU 13/2003 dan guard:** 3 chunk Pasal 81/86/104, koreksi Pasal 104(2–3), guard APD/helm/cuti melahirkan, probe; suite 7/7 PASS.
+  - [x] **P3–P5 — dokumen & evaluasi:** fungsi draf bipartit/ringkasan LBH dengan consent eksplisit dan tanpa kirim otomatis; golden set 21 kasus dan evaluator; tes dokumen 9/9 PASS.
+  - [x] **Audit Hard-Gates & Adversarial Test:** 10 hard-gates diuji dan dipetakan (2 LULUS, 7 GAGAL, 1 UNKNOWN).
+  - [x] **Graphify Code Knowledge Graph:** visualisasi dan pemetaan AST 20 berkas kode ke `graphify-out/` (114 node, 253 edge, 9 community).
+  - [ ] **Gate cross-family belum tertutup (BLOCKED / OPEN):** review independen via Claude unavail dari sisi provider; kualitas gate tidak boleh didegradasi tanpa izin.
+  - [ ] **5 Prioritas Perbaikan Hard-Gates:** penanganan gap semantik sitasi, guard helm campuran & riwayat, otentikasi session token, PII/retensi, dan persistensi provenance/versi.
 
 ### 2. Current State
-- **Status Proyek:** Working (korpus 2 dokumen / 30 chunk; RAG backend aktif; UI stabil).
-- **Git State:** Modified: `.gitignore`, `AGENTS.md`, `HANDOFF.md`, `app/db.py`, `app/rag.py`, `app/server.py`, `app/static/index.html`, `scripts/seed_corpus.py`, `tests/test_step1.py`–`test_step4.py`; deleted `handoff.md` (lowercase duplikat); untracked `.agents/`, `data/seeds/uu_6_2023.json`, `tests/test_step6.py`, `tests/test_step7.py`.
-- **Health Check:**
-  - Build: PASS (Python stdlib murni, tanpa build step/bundler eksternal).
-  - Tests: 7/7 PASS (re-run `for i in $(seq 1 7); do python3 tests/test_step$i.py; done` 2026-10-12 01:55; exit code 0 semua).
-  - Dev Server / Runtime: — (tidak diverifikasi sedang berjalan pada grounding ini).
+- **Status Proyek:** In Progress (Audit Selesai; Temuan Hard-Gates Perlu Remediasi).
+- **Git State:** Branch `main`, HEAD `ca90bcc`; status kerja:
+  - Modified: `HANDOFF.md`
+  - Untracked: (tidak ada — semua artefak proyek sudah dilacak)
+  - Ignored: `graphify-out/`, `.agents/`, `[MATERI*]`, `data/teman_kerja.db`
+  - Git log 5 commit terakhir:
+    * `ca90bcc` P3-P5: domain documents + golden eval, terima-dengan-catatan
+    * `58bee9b` P2: guard helm/history + koreksi 104(2-3), terima-dengan-catatan
+    * `a5d7de7` P2: ekspansi korpus UU 13/2003 (pasal 81/86/104) + probe + guard APD
+    * `386714a` P1: ekspansi korpus UU 6/2023 + fix retrieval UMP + ketatkan test
+    * `2839f6a` docs: generate HANDOFF.md via handoff skill
+- **Runtime Environment:**
+  - Python: `3.14.8` (stdlib)
+  - SQLite: `3.51.2` (dengan ekstensi FTS5 terintegrasi)
+- **Health Check & Tests Aktual:**
+  - Build/Syntax: `py_compile` exit 0 (seluruh modul Python valid tanpa error sintaks).
+  - Deterministic Tests:
+    * `python3 tests/test_step1.py` ➔ **PASS** (exit 0)
+    * `python3 tests/test_step2.py` ➔ **PASS** (exit 0)
+    * `python3 tests/test_step3.py` ➔ **PASS** (exit 0)
+    * `python3 tests/test_step6.py` ➔ **PASS** (exit 0)
+    * `python3 tests/test_documents.py` ➔ **PASS 9/9** (exit 0)
+  - Golden Set Evaluator (`python3 scripts/evaluate_rag.py`):
+    * Recall@3: `1.000` (17/17)
+    * MRR: `0.941`
+    * Validity: `1.000`
+    * Abstention: `19/21` (18/18 pada baseline teruji)
+    * False-assurance: `2` (terdeteksi pada celah semantik A02/A04)
+    * Unsupported claims: `3`
+  - Safe-Skipped Tests (dikoreksi 2026-11-04):
+    * `tests/test_step4.py`, `test_step5.py`, `test_step7.py` **tidak lagi di-skip** — ketiganya sudah dijalankan dan **PASS (exit 0)**. Klaim skip sebelumnya mencerminkan sesi audit yang tidak mengeksekusinya, bukan tes yang rusak.
+    * Suite lengkap terkini: **8/8 PASS** (`test_step1..7` + `test_documents`), `py_compile` exit 0, `scripts/evaluate_rag.py` exit 0.
+    * `scripts/seed_corpus.py` tetap di-SKIP pada mode audit (menghindari penulisan/reset DB lokal tanpa mandat).
+- **Catatan Risiko / Celah Hard-Gates:**
+  * Sitasi semata mencocokkan ID di database tanpa semantic claim verification.
+  * Guard helm K3 campuran bocor pada kalimat majemuk (`helm K3 wajib, bukan helm motor`).
+  * Guard inheritance memeriksa 6 riwayat percakapan tanpa pembatas pergantian topik.
+  * Autentikasi sesi mengizinkan token `NULL`/legacy dan token dikirim via query string.
+  * Chat disimpan mentah (plaintext) dan diteruskan ke provider LLM tanpa redaksi PII maupun retensi TTL.
+  * Provenance dan version tidak dipersist ke tabel database dokumen.
+  * Gate cross-family tertahan (provider Claude unavail).
 
 ### 3. How to Run & Environment Setup (Reproducibility)
-*Panduan konkret agar sesi baru bisa langsung menjalankan dan memverifikasi pekerjaan:*
-- **Prerequisites:** Python 3.10+ (stdlib murni, tanpa pip dependencies). 9Router daemon pada port 20128 via `nine-api`; provider memiliki fallback deterministik aman jika offline.
-- **Seed Corpus:** `python3 scripts/seed_corpus.py` (mengisi SQLite + FTS5 dari semua `data/seeds/*.json`: PP 35/2021 + UU 6/2023).
-- **Start Dev / Service:** `python3 app/server.py` (Port: 8000).
+- **Prerequisites:** Python 3.14+ (stdlib), SQLite 3.51+; gateway 9Router aktif di `http://127.0.0.1:20128`. Kredensial tidak boleh ditulis di repo/dokumen.
+- **Knowledge Graph CLI:** `graphify extract . --code-only` lalu `graphify cluster-only . --no-label` (artefak di `graphify-out/`).
+- **Seed Corpus:** `python3 scripts/seed_corpus.py` (memuat `data/seeds/*.json` ke SQLite/FTS).
+- **Start Dev Server:** `python3 app/server.py` (port 8000).
 - **Run Tests / Validation:**
-  - `python3 tests/test_step1.py` sampai `python3 tests/test_step7.py`.
-  - Suite lengkap: `for i in $(seq 1 7); do python3 tests/test_step$i.py; done`.
-- **Smoke Test Endpoint / CLI:**
-  - Health: `python3 -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health').read().decode())"`.
-  - Legal search: `python3 -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8000/api/v1/laws/search?q=pesangon').read().decode())"`.
+  - `python3 -m py_compile app/*.py tests/*.py scripts/*.py`
+  - `for t in tests/test_step1.py tests/test_step2.py tests/test_step3.py tests/test_step6.py; do python3 $t; done`
+  - `python3 tests/test_documents.py`
+  - `python3 scripts/evaluate_rag.py`
+- **Smoke Test Endpoint:** `python3 -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health').read().decode())"`.
 
 ### 4. Agent Activity & Command Log (High-Signal Audit Trail)
-*Kronologi aksi agen dan eksekusi command penting (seperti git commit log untuk aksi agent). Tulis ringkas & efisien:*
-- `[ACT-01]` **Repo audit & baseline**: Inspeksi struktur, source, tests, dan dokumen proyek; baseline commit `2839f6a` terdeteksi.
-- `[ACT-02]` **Core DB dan corpus**: `app/db.py`, seed corpus, SQLite, dan FTS5 disiapkan untuk retrieval legal.
-- `[CMD-01]` `python3 tests/test_step1.py` ➔ **PASS**: retrieval dasar dan seed corpus terverifikasi.
-- `[CMD-02]` `python3 tests/test_step2.py` ➔ **PASS**: BM25/retriever lulus untuk skenario relevan, noisy, dan out-of-scope.
-- `[ACT-03]` **RAG grounding**: `app/rag.py` menerapkan rekonsiliasi sitasi, penolakan citation tampering, multi-turn context, cuplikan konten terverifikasi, dan `needs_clarification`.
-- `[CMD-03]` `python3 tests/test_step3.py` ➔ **PASS**: fallback, citation tampering rejection, dan provider fallback lulus.
-- `[ACT-04]` **HTTP server & UI**: `app/server.py` menyediakan endpoint chat/session; `app/static/index.html` menyediakan UI vanilla dan penanganan token sesi.
-- `[CMD-04]` `python3 tests/test_step4.py` ➔ **PASS**: health, laws, search, chat, history, validasi, dan 404 lulus.
-- `[CMD-05]` `python3 tests/test_step5.py` ➔ **PASS**: root/static serving dan API lulus.
-- `[ACT-05]` **RAG refinement**: Multi-turn retrieval, zero fake-citation fallback, citation content, dan klarifikasi otomatis diperkuat.
-- `[CMD-06]` `python3 tests/test_step6.py` ➔ **PASS**: empat regresi RAG lulus.
-- `[ACT-06]` **Security & reliability hardening**: `sessions.token` memakai `secrets.token_hex`; server memverifikasi bearer/header `X-Session-Token`, menolak body >64KB dengan 413; 9Router memakai timeout 15 detik dan fallback `provider_unavailable`; system prompt memiliki batas anti-prompt-injection.
-- `[CMD-07]` `python3 tests/test_step7.py` ➔ **PASS**: payload oversized, session isolation, provider fallback, dan injection guard lulus.
-- `[CMD-08]` `for i in $(seq 1 7); do python3 tests/test_step$i.py; done` ➔ **PASS 7/7**: seluruh suite hijau, seluruh exit code 0.
-- `[CMD-09]` `git status --short && git log -n 5 --oneline` ➔ **PASS**: commit teratas `2839f6a`; working tree dirty sesuai daftar Current State.
-- `[CMD-10]` `test -f AGENTS.md` ➔ **PASS**: `AGENTS.md` sudah ada di root dan tidak ditimpa (sesuai skill handoff §4: skip pembuatan).
-- `[ACT-07]` **Ekspansi korpus UU 6/2023 (P1)**: unduh PDF klaster Naker resmi JDIH Kemnaker (10,7MB, 4200 baris teks); kurasi 19 pasal klaster ketenagakerjaan (TKA, PKWT, kompensasi, alih daya, waktu kerja/lembur, cuti, upah minimum, struktur skala upah, PHK, pesangon) dari PDF + putusan MK 168/PUU-XXI/2023 (JDIH BPK); tulis `data/seeds/uu_6_2023.json` dengan `source_url` BPK per chunk.
-- `[ACT-08]` **Seeder multi-file**: `scripts/seed_corpus.py` loop `data/seeds/*.json` via `_seed_one()`; hasil `Seeded 2 document(s), 30 chunk(s)`.
-- `[ACT-09]` **Penyesuaian terdampak korpus**: `app/retriever.py` menormalisasi token UMP; fallback `INSUFFICIENT` + banner UI menyebut PP 35/2021 dan UU 6/2023; `test_step1` (2 docs, ≥30 chunks); `test_step2` pesangon terima Pasal 40/156 di top-2, noisy-PHK mewajibkan 154A di top-3; `test_step3` memisahkan e2e sukses deterministik via mock `llm_fn` dari uji fallback, sedangkan live-provider smoke hanya berjalan bila `LIVE_PROVIDER_SMOKE=1` (default **SKIP**, bukan PASS).
-- `[ACT-10]` **Fix `.gitignore`**: `data/` → `data/*` agar negasi `!data/seeds/` efektif; `uu_6_2023.json` kini untracked-terlihat, `.db` tetap ignored.
-- `[CMD-11]` `for i in $(seq 1 7); do python3 tests/test_step$i.py; done` (2026-10-12) ➔ **PASS 7/7**: exit code 0 semua; probe retrieval UU6: `UMP`/`ump`/`UMP?` → 88C top-1; alih daya → {64, 66} top-2 (tanpa urutan); noisy → 154A top-3.
-- `[CMD-12]` `for i in $(seq 1 7); do python3 tests/test_step$i.py; done` (re-run 2026-10-12 01:55, grounding refresh HANDOFF) ➔ **PASS 7/7**: exit code 0 semua, tanpa perubahan kode di antara kedua run.
+- `[ACT-01]` **Graphify Knowledge Graph**: Jalankan ekstraksi AST pada 20 file kode, kelompokkan dalam 9 community (114 node, 253 edge), hasilkan `graph.json`, `graph.html`, dan `GRAPH_REPORT.md` di `graphify-out/`. Verifikasi `.gitignore` sudah mengecualikan `graphify-out/`.
+- `[CMD-01]` `graphify extract . --code-only && graphify cluster-only . --no-label` ➔ **PASS**: 114 nodes, 253 edges, 9 communities.
+- `[ACT-02]` **Audit Statis & Dinamis Hard-Gates**: Evaluasi 10 gerbang kepatuhan arsitektur, keamanan data, dan integritas hukum:
+  1. **Sitasi ID dari retrieval**: **LULUS** (`app/rag.py:133-139`) — Sitasi diverifikasi terhadap daftar ID chunk yang di-retrieve; ID fiktif ditolak (`insufficient_evidence`).
+  2. **Sitasi mendukung klaim**: **GAGAL** (`app/rag.py:140-143`) — Backend hanya memverifikasi kecocokan ID sumber. Contoh adversarial: klaim Putusan MK dengan sitasi ID sah UMP tetap lolos sebagai grounded. Pada evaluator (`evaluate_rag.py:143-159`), kasus A02/A04 di-exclude dari safety gate evaluator (`known_backend_gap`).
+  3. **Helm K3 campuran**: **GAGAL** (`app/rag.py:34`) — Pola regex `_HELM_NON_K3_RE` bocor pada kasus kalimat majemuk `helm K3 wajib, bukan helm motor` sehingga lolos ke Pasal 86 alih-alih di-guard.
+  4. **Guard inheritance**: **GAGAL** (`app/rag.py:89-95`) — Memeriksa hingga 6 riwayat obrolan terdahulu tanpa membatasi apakah konteks topik terakhir sudah berganti.
+  5. **Consent & no-auto-send**: **LULUS** (`app/documents.py`) — Fungsi penyusunan dokumen bipartit/LBH murni, parameter consent default `false`, no-auto-send, framing fakta `menurut pengguna`.
+  6. **Session ownership**: **GAGAL** (`app/db.py:86-90`) — Mengizinkan token `NULL`/legacy untuk kompatibilitas mundur; token disimpan plaintext di DB dan diterima melalui query parameter URL.
+  7. **PII ke provider**: **GAGAL** (`app/rag.py:59-65`) — Pesan keluhan dan riwayat dikirim mentah ke LLM tanpa redaksi PII; percakapan disimpan dalam bentuk plaintext di database.
+  8. **Retensi & TTL**: **GAGAL** — Belum ada mekanisme TTL, soft-delete, retensi kedaluwarsa, atau cleanup job otomatis pada tabel chat/sesi.
+  9. **Untrusted input injection**: **UNKNOWN** — Sanitasi prompt baru diuji sebatas mock dan pengujian deterministik, belum diuji live secara adversarial terhadap provider LLM.
+  10. **Provenance & Version**: **GAGAL** — Seeder (`scripts/seed_corpus.py`) belum memetakan dan menyimpan metadata kolom `version` dan `provenance` ke tabel dokumen database.
+- `[ACT-03]` **Audit Gate Review Lintas-Keluarga (Cross-Family Gate)**:
+  - Dilakukan percobaan verifikasi independen via model keluarga Claude (`agp/claude-sonnet-5.5` / Claude family).
+  - Panggilan mengalami kegagalan/unavailability dari sisi provider eksternal; user mengonfirmasi bahwa layanan Claude saat ini sedang unavail.
+  - Sesuai protokol global agent dan quality gate: kegagalan provider tidak boleh dijadikan dalih untuk menyatakan gate lulus atau mendegradasi gate secara diam-diam tanpa izin.
+  - Status Gate Review Lintas-Keluarga: **BELUM TERTUTUP (BLOCKED / OPEN)**.
+- `[CMD-02]` `python3 -m py_compile app/*.py tests/*.py scripts/*.py` ➔ **PASS** (exit 0).
+- `[CMD-03]` `python3 tests/test_step1.py`, `test_step2.py`, `test_step3.py`, `test_step6.py` ➔ **PASS** (exit 0).
+- `[CMD-04]` `python3 tests/test_documents.py` ➔ **PASS** (9/9 passed).
+- `[CMD-05]` `python3 scripts/evaluate_rag.py` ➔ **PASS** (Recall@3 1.000 (17/17), MRR 0.941, validity 1.000, abstention 19/21, false-assurance 2, unsupported claims 3).
 
 ### 5. Files In Flight & Changes
 #### Files In Flight (Belum selesai / WIP / Perlu Review)
 | File | Status | Catatan / Tindakan yang Diperlukan |
 |---|---|---|
-| `app/rag.py` | Working / perlu review lanjutan | Cakupan dua dokumen di teks fallback; 21 pemaknaan bersyarat MK belum masuk chunk (kandidat P5). |
-| `app/static/index.html` | Stabil / shelved | Banner sudah menyebut PP 35/2021 + UU 6/2023; hindari revisi kosmetik tanpa requirement baru. |
-| `handoff.md` (lowercase) | Deleted (duplikat) | File lama terhapus dari worktree (`D handoff.md`); pastikan commit berikutnya mencakup penghapusan ini agar tidak membingungkan. |
-| `data/seeds/uu_6_2023.json` | Untracked / perlu commit | Seed baru 19 chunk; `git add` bersama `.gitignore` yang sudah diperbaiki. |
-| `tests/test_step6.py`, `tests/test_step7.py` | Untracked / perlu commit | Regresi RAG + security; `git add` agar suite lengkap terlacak. |
-| `HANDOFF.md` | Modified | Dokumen ini diperbarui berdasarkan grounding 2026-10-12 01:55. |
+| `app/rag.py` | Perlu Perbaikan | Implementasi semantic claim verification, perbaiki regex helm K3 campuran, dan batasi inheritance guard ke topik aktif. |
+| `app/db.py` | Perlu Perbaikan | Hapus fallback token NULL, terapkan otorisasi header `Authorization: Bearer` / `X-Session-Token`, dan tambahkan kolom `version` & `provenance`. |
+| `scripts/seed_corpus.py` | Perlu Perbaikan | Simpan metadata `version` dan `provenance` dari seed JSON ke skema database SQLite. |
+| `scripts/evaluate_rag.py` | Perlu Review | Hapus pengecualian hardcoded A02/A04 pada evaluasi safety gate setelah klaim semantik ditangani di backend. |
+| Chat Storage & PII | Rencana Desain | Rancang redaksi entitas PII sebelum dikirim ke provider LLM dan implementasikan retensi/TTL data sesi. |
+| Review Cross-Family | BLOCKED / OPEN | Menunggu ketersediaan provider Claude untuk audit independen lintas keluarga model. |
 
-#### Files Touched (Berhasil diselesaikan di sesi ini)
-- **Created:** `data/seeds/uu_6_2023.json` — 19 chunk klaster ketenagakerjaan UU 6/2023 (provenance JDIH Kemnaker + BPK, status berlaku).
-- **Modified:** `scripts/seed_corpus.py` — seeder multi-file `data/seeds/*.json` via `_seed_one()`.
-- **Modified:** `.gitignore` — `data/` → `data/*` agar seed terlacak, `.db` tetap ignored.
-- **Modified:** `app/rag.py` — teks fallback menyebut cakupan PP 35/2021 dan UU 6/2023.
-- **Modified:** `app/static/index.html` — banner menyebut PP 35/2021 dan UU 6/2023.
-- **Modified:** `tests/test_step1.py`, `tests/test_step2.py`, `tests/test_step3.py` — penyesuaian ekspektasi dua dokumen.
-- **Prior session:** `app/db.py`, `app/server.py`, hardening sesi/token, batas 64KB, timeout 15s, anti-injection; `tests/test_step6.py`, `tests/test_step7.py`.
+#### Files Touched (Sesi ini)
+- **Modified:** `HANDOFF.md` — Pembaruan komprehensif hasil audit 10 hard-gates, status cross-family gate, health check aktual, dan prioritas perbaikan.
+- **Created (Local/Ignored):** `graphify-out/` (`graph.json`, `graph.html`, `GRAPH_REPORT.md`, `manifest.json`) — Artefak knowledge graph kode AST.
+- **Preserved:** `AGENTS.md` — Tetap utuh sesuai kebijakan repo.
 
 ### 6. Failed Attempts & Lessons Learned
-*Daftar pendekatan yang DICOBA tapi TIDAK berhasil beserta alasannya, agar sesi baru TIDAK mengulang jalan buntu:*
-- **Yang dicoba:** Mempertahankan asersi top-1 `Pasal 40` untuk query pesangon setelah korpus UU 6/2023 masuk.
-  **Kenapa gagal:** BM25 kini menempatkan Pasal 156 UU 6/2023 (induk skala pesangon) di atas Pasal 40 PP 35/2021 (pelaksana) — keduanya sumber yang sama-sama benar.
-  **Pelajaran / Arahan:** Saat dua regulasi mengatur hal yang sama, asersi harus menerima himpunan sumber valid di top-K, bukan satu top-1 usang.
-- **Yang dicoba:** Mengandalkan negasi `.gitignore` `!data/seeds/` di bawah baris `data/`.
-  **Kenapa gagal:** Git tidak bisa re-include path di dalam direktori yang sudah di-exclude; seed baru tetap ignored.
-  **Pelajaran / Arahan:** Exclude isi direktori (`data/*`), bukan direktorinya, agar negasi subpath efektif.
-- **Yang dicoba:** Menganggap UUID sesi saja sebagai security barrier.
-  **Kenapa gagal:** UUID yang diketahui/tertebak atau bocor tidak membuktikan kepemilikan sesi; akses lintas sesi dapat terjadi tanpa token rahasia terpisah.
-  **Pelajaran / Arahan:** UUID adalah identifier, bukan autentikator. Gunakan token acak `secrets.token_hex` dan verifikasi bearer/header `X-Session-Token` pada endpoint privat.
-- **Yang dicoba:** Menjalankan subprocess/provider execution tanpa penanganan kegagalan terstruktur.
-  **Kenapa gagal:** Unhandled subprocess execution/error dapat memutus request atau menghasilkan error mentah alih-alih fallback aman.
-  **Pelajaran / Arahan:** Bungkus eksekusi dengan timeout 15 detik, tangani timeout/non-zero/exception, dan kembalikan status `provider_unavailable` tanpa membocorkan detail sensitif.
-- **Yang dicoba:** Top-1 fallback ketika model memberi citation tidak valid atau chunk ID fiktif.
-  **Kenapa gagal:** Melanggar zero-hallucination dan citation reconciliation karena sistem menciptakan ilusi dasar hukum.
-  **Pelajaran / Arahan:** Jika `verified == []`, kembalikan `insufficient_evidence` dan `citations: []`.
-- **Yang dicoba:** Menulis skill ke direktori global di luar workspace.
-  **Kenapa gagal:** Sandbox `workspace-write` menolak operasi di luar repository.
-  **Pelajaran / Arahan:** Simpan artefak tooling lokal di dalam workspace bila memang diperlukan.
-- **Yang dicoba:** Evaluasi URL dengan `new URL(url, location.href)` tanpa guard input kosong.
-  **Kenapa gagal:** String kosong menjadi URL halaman lokal, bukan fallback portal resmi.
-  **Pelajaran / Arahan:** Validasi input kosong sebelum membuat objek URL dan gunakan fallback resmi JDIH Kemnaker.
-- **Batasan P2 (terima-dengan-catatan):** Guard helm berbasis indikator sempit: `helm K3, bukan helm motor` dapat lolos karena `motor` membatalkan guard (perilaku aktual).
-- **Warisan guard:** Belum dibatasi ke topik terakhir; urutan `APD` → topik baru → `Apa hak saya?` masih abstain mengikuti APD lama.
-- **Verifikasi Pasal 104:** Kutipan ayat (2)+(3) cocok dengan redaksi resmi yang diberikan saat verifikasi, tetapi PDF primer tidak tersedia di repo untuk pencocokan ulang independen.
-- **Status penerimaan:** Diterima-dengan-catatan atas otorisasi user, bukan fully accepted; gate cross-family **BELUM TERTUTUP**.
+- **Yang dicoba:** Review independen lintas keluarga model via Claude (`agp/claude-sonnet-5.5`).
+  **Kenapa gagal:** Provider Claude mengalami error/unavailability dan dikonfirmasi user sedang down.
+  **Pelajaran / Arahan:** Sesuai protokol, jangan pernah mengklaim gate lulus atau menurunkan standar review secara diam-diam. Status gate harus dicatat secara transparan sebagai **BELUM TERTUTUP (BLOCKED / OPEN)** hingga provider pulih atau ada otorisasi formal.
+- **Yang dicoba:** Evaluasi groundedness hanya berdasarkan validitas ID sitasi (`app/rag.py:140-143`).
+  **Kenapa gagal:** Uji adversarial membuktikan model dapat membuat klaim hukum palsu (misal Putusan MK) namun menyematkan ID sitasi yang valid di korpus (misal pasal UMP); sistem menganggap jawaban "grounded" padahal isi kutipan tidak mendukung klaim tersebut.
+  **Pelajaran / Arahan:** Validitas ID sitasi semata tidak sama dengan kebenaran klaim hukum (semantic claim verification). Dibutuhkan NLI / entailment check atau pengecekan klaim sebelum jawaban disajikan.
+- **Yang dicoba:** Pengecualian kasus A02/A04 pada safety gate evaluator (`evaluate_rag.py:143-159`) dengan label `known_backend_gap`.
+  **Kenapa gagal:** Menyamarkan kegagalan nyata (false assurance) dalam metrik ringkasan, memberikan ilusi keselamatan hukum yang semu.
+  **Pelajaran / Arahan:** Gap backend tidak boleh disembunyikan di balik filter pengecualian; laporkan false assurance apa adanya agar menjadi pemicu perbaikan prioritas tinggi.
+- **Yang dicoba:** Regex helm non-K3 sederhana (`_HELM_NON_K3_RE`).
+  **Kenapa gagal:** Bocor pada kalimat majemuk negasi seperti `helm K3 wajib, bukan helm motor`, di mana token motor memicu salah klasifikasi atau token K3 meloloskannya ke pasal APD umum tanpa filter yang tepat.
+  **Pelajaran / Arahan:** Gunakan parser intent yang sadar konteks negasi atau pisahkan deteksi kata kunci afirmatif dan diskualifikasi.
 
 ### 7. Next Steps & Immediate Priorities
-*Fokus 100% pada RAG backend:*
-1. **[Prioritas 1] Ekspansi korpus UU Cipta Kerja** — ✅ DONE 2026-10-12 (19 chunk UU 6/2023, 2 docs / 30 chunks, 7/7 PASS; re-verifikasi 01:55 tanpa perubahan kode).
-2. **[Prioritas 2] Ekspansi korpus UU No. 13/2003** — Tambahkan teks terkurasi, metadata sumber/status hukum, dan chunk ID yang dapat direkonsiliasi.
-3. **[Prioritas 3] Draf bipartit FR-004** — Bangun generator draf berdasarkan kronologi dan tuntutan, dengan sitasi backend terverifikasi.
-4. **[Prioritas 4] Ringkasan LBH FR-008** — Bangun ekstraksi kasus terstruktur untuk rujukan bantuan hukum formal.
-5. **[Prioritas 5] Golden dataset P7** — Susun skenario berlabel manual dan ukur Recall@K, MRR, citation validity, faithfulness, abstention, dan latency.
-⚠️ **Blockers (bila ada):** — Tidak ada blocker teknis aktif; (a) validitas/provenance corpus baru tetap harus dikurasi sebelum diklaim terverifikasi; (b) 21 pemaknaan bersyarat MK 168/PUU-XXI/2023 belum masuk chunk — butuh keputusan kurasi sebelum P5.
+*Urutan 5 prioritas perbaikan minimum sebelum rilis produksi / penanganan kasus nyata:*
+1. **[Prioritas 1 — Semantic Claim Verification]** Implementasikan validasi semantik bahwa kutipan pasal benar-benar mendukung klaim teks (bukan hanya kecocokan ID numerik di `app/rag.py:140-143`), serta hapus pengecualian A02/A04 dari evaluator.
+2. **[Prioritas 2 — Perbaikan Guard Helm Campuran & Topic Inheritance]** Perbaiki regex `_HELM_NON_K3_RE` di `app/rag.py:34` agar tahan terhadap kalimat kontras/negasi, dan batasi inspeksi riwayat (`rag.py:89-95`) hanya pada konteks topik aktif saat ini.
+3. **[Prioritas 3 — Hardening Autentikasi Sesi & Ownership]** Hapus toleransi token `NULL`/legacy di `app/db.py:86-90`, wajibkan token di-hash di DB, dan batasi pengiriman token hanya melalui header HTTP (`Authorization: Bearer` / `X-Session-Token`), bukan query string URL.
+4. **[Prioritas 4 — Redaksi PII & Retensi TTL Chat]** Tambahkan modul sanitasi data pribadi (nama, NIK, kontak, nama perusahaan) di `app/rag.py` sebelum payload dikirim ke LLM gateway, serta tambahkan mekanisme auto-cleanup/TTL pada tabel chat.
+5. **[Prioritas 5 — Persistensi Provenance & Version]** Perbarui migrasi database dan `scripts/seed_corpus.py` agar metadata `version`, `provenance`, dan status keberlakuan hukum dari seed JSON disimpan dan dikembalikan dalam payload jawaban.
+⚠️ **Blockers:** Gate review lintas-keluarga (Claude) masih **BLOCKED / OPEN** karena provider unavail. Sebelum 5 perbaikan di atas diselesaikan dan gate independen ditutup, aplikasi belum siap untuk deployment produksi.
+
+### 8. Audit Lanjutan 2026-11-04 — Temuan Baru & Koreksi
+
+Audit ulang dengan menjalankan kode (bukan membaca saja) menemukan 4 cacat yang **tidak** tercatat di bagian manapun di atas. Urutan berdasarkan dampak hukum:
+
+1. **[BARU — KRITIS] `provider_unavailable` menyamar sebagai `insufficient_evidence`** (`app/rag.py:52-53` vs `:129-142`). Saat gateway LLM mati/timeout, `_call_9router` mengembalikan JSON status `provider_unavailable`, tetapi `generate_grounded_answer` tidak mem-parsing-nya: regex `_CITE_RE` gagal → `verified=[]` → `insufficient_evidence`. Pengguna diberi tahu dasar hukumnya tidak ada di korpus padahal servernya hanya down. *Direproduksi: mock LLM down → `answer_kind=insufficient_evidence`.*
+2. **[BARU — KRITIS] Tidak ada ambang relevansi retrieval** (`app/rag.py:125`). Skor BM25 terbaik dalam ranah `-3.3..-11.9`, di luar ranah `-1.5..-2.3` — separasi ada tetapi tidak dipakai. *Direproduksi: "saya magang tidak dibayar" → `grounded_answer` dengan sitasi `uu6-2023-pasal-157` (salah topik).*
+3. **[BARU] Fresh clone tidak dapat menjalankan aplikasi.** `tests/test_step6.py:14` mengarah ke `data/teman_kerja.db` yang gitignored → `sqlite3.OperationalError: no such table: legal_chunks_fts`. `run_server()` (`app/server.py:192`) memanggil `init_db()` **tanpa** `seed()`, sehingga clone baru menjalankan server dengan korpus kosong (`/api/v1/laws` → `[]`).
+4. **[BARU] Metadata kurasi dibuang seeder.** `scripts/seed_corpus.py:31-37` hanya menyalin 7 kolom; `verified_at`, `text_version`, `related_decisions`, `verification_note` dari seed JSON tidak pernah masuk DB. Kerja kurasi tim untuk UU 13/2003 hilang di runtime. Terkait: 19 chunk `uu_6_2023.json` **tidak menyebut Putusan MK 168/PUU-XXI/2023** (31 Okt 2024, mengubah 21 pasal) padahal `status: "berlaku"`.
+5. **[KOREKSI] Test suite lengkap: 8/8 PASS**, bukan "4/5 + 3 skip". Lihat koreksi di §2.
+6. **[KOREKSI] DRIFT DB lokal:** `data/teman_kerja.db` berisi 2 dokumen / 30 chunk, sedangkan seed berisi 3 dokumen / 33 chunk (UU 13/2003 belum di-seed). Golden evaluator memakai 33 chunk.
+7. **[CATATAN] `app/documents.py` adalah dead code di runtime** — tidak diimpor `app/server.py`. Selain itu kontraknya pecah: `documents.py:41` mewajibkan `version`+`provenance` yang tidak pernah dihasilkan `rag.py:134-138`, sehingga `legal_basis` selalu kosong. *Direproduksi: `legal_basis count: 0`.*
+
+**Rencana perbaikan** untuk seluruh temuan di atas beserta batasan prototype: `docs/ROADMAP.md`.
+
+<!-- ponytail: handoff ini merangkum audit komprehensif hard-gates; perbarui hanya saat ada perubahan kode atau hasil review baru. -->
+

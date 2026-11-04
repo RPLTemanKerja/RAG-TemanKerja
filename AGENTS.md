@@ -6,12 +6,14 @@ Bangun aplikasi web **Chatbot RAG Ketenagakerjaan** untuk membantu pekerja memah
 
 ## Read first — prioritas konteks
 
-1. `HANDOFF.md` — konteks diskusi, status, keputusan, dan konflik requirement (diperbarui berkala via skill `/handoff`).
-2. `IMPLEMENTATION_PLAN.md` (atau `docs/IMPLEMENTATION_PLAN.md`) — tahapan kerja dan acceptance criteria.
-3. `RAG_ARCHITECTURE.md` (atau `docs/RAG_ARCHITECTURE.md`) — desain komponen, aliran data, keamanan dan retrieval.
-4. `REQUIREMENTS_AND_DECISIONS.md` (atau `docs/REQUIREMENTS_AND_DECISIONS.md`) — peta requirement, usulan, keputusan yang belum disetujui.
-5. Dokumen sumber RPL (`Proyek RPL (1).md` atau path aktualnya), bila ada di repo.
-6. README, manifest dependency, struktur source, migration, konfigurasi, dan test aktual.
+1. `HANDOFF.md` — status teknis terkini, audit, dan utang teknis (diperbarui berkala via skill `/handoff`).
+2. `docs/IMPLEMENTATION_PLAN.md` — tahapan kerja dan acceptance criteria.
+3. `docs/RAG_ARCHITECTURE.md` — desain komponen, aliran data, keamanan dan retrieval.
+4. `docs/REQUIREMENTS_AND_DECISIONS.md` — peta requirement, usulan, keputusan yang belum disetujui.
+5. `docs/ROADMAP.md` — rencana perbaikan RAG: prototype dan product final.
+6. `docs/NAVIGATION.md` — struktur navigasi aktual vs rencana.
+7. `docs/references/doktek-rpl-1.pdf` — dokumen baseline RPL (sumber requirement resmi).
+8. `README.md`, manifest dependency, struktur source, migration, konfigurasi, dan test aktual.
 
 Dokumen perencanaan **tidak membuktikan implementasi**. Source code dan tests adalah bukti kondisi saat ini; dokumen RPL adalah baseline kebutuhan. Jika bertentangan, **laporkan konflik**, jangan diam-diam mengubah requirement.
 
