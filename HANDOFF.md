@@ -1,5 +1,5 @@
 # HANDOFF: Audit Hard-Gates RAG, Korpus, Guard, dan Evaluasi
-> Terakhir diperbarui: 2026-11-04 | Branch: feat/p1-retrieval-berbatas | Sprint P0 selesai (§10), P1.1/P1.4/P2.3 selesai (§11)
+> Terakhir diperbarui: 2026-11-04 | Branch: feat/p2-verifikasi-klaim | Sprint P0 (§10), P1 (§11), P2 (§12) selesai
 
 ### 1. Goal & Definition of Done
 - **Goal:** Menjaga konteks teknis proyek RAG ketenagakerjaan pasca audit mendalam (statis, dinamis, adversarial) pada seluruh hard-gates keamanan, kebenaran hukum, evaluasi golden set, dan tata kelola kepemilikan data.
@@ -213,6 +213,43 @@ Safety gate     PASS (tanpa pengecualian)
 **Dua cacat warisan ditemukan saat mengerjakan P1** (keduanya sudah diperbaiki):
 1. `_retrieval_query` menggabungkan query pendek (≤6 token) dengan pesan sebelumnya secara buta — "Apa dasar hukum cuti haid?" menjadi campuran dua topik dan menghasilkan 0 hasil.
 2. Direktif injeksi ikut masuk query retrieval sehingga pertanyaan sah di kalimat berikutnya tidak ditemukan.
+
+### 12. Sprint P2 — Verifikasi Dukungan Klaim (SELESAI 2026-11-04)
+
+Branch: `feat/p2-verifikasi-klaim`. Modul baru: `app/verify.py`.
+
+| ID | Status | Bukti |
+|---|---|---|
+| P2.1 dukungan klaim | ✅ | klaim MK palsu + chunk_id sah → `insufficient_evidence` (sebelumnya `grounded_answer`) |
+| P2.2 pasal fiktif di narasi | ✅ | "Pasal 999 ayat (7)" → ditolak (sebelumnya lolos karena rekonsiliasi hanya membersihkan `citations[]`) |
+| P2.3 gate tertutup | ✅ | sudah selesai di `5a65fc6` |
+| P2.4 tes negatif | ✅ | test_step6 butir 7-9; golden set A05/A06 |
+
+**Celah yang ditutup:** rekonsiliasi sitasi lama hanya membuktikan `chunk_id` ADA di hasil retrieval. Klaim palsu yang menyematkan ID sah tetap terbit sebagai `grounded_answer` — termasuk klaim Putusan MK dengan sitasi pasal UMP.
+
+**Metrik akhir (23 kasus; 21 baseline + A05/A06):**
+```
+Recall@3        1.000 (19/19)
+MRR@3           0.974
+Citation valid  1.000 (14/14)
+Abstention      23/23
+False assurance 0
+False refusal   0
+Safety gate     PASS (22/22, tanpa pengecualian)
+```
+
+**BATAS YANG TETAP BERLAKU — jangan diklaim tertutup.** `app/verify.py` adalah pencocokan **leksikal**, bukan entailment. Yang **TIDAK** tertangkap:
+
+```
+Bukti : "Pengusaha wajib membayar uang pesangon ..."
+Klaim : "Pengusaha tidak wajib membayar uang pesangon ..."   -> LOLOS
+```
+
+Kata isinya sama, maknanya dibalik. NLI sejati ada di `docs/ROADMAP.md` F2. Karena itu modul dipakai sebagai **gerbang penolakan untuk kasus jelas**, bukan penilai kualitas: hanya jawaban yang SELURUH klaimnya tak bersandar yang ditolak; klaim lemah sebagian diteruskan sebagai `weak_claims` agar dapat diaudit.
+
+**Bug yang ditemukan saat mengerjakan P2** (sudah diperbaiki): `extract_claims` versi awal membuang seluruh baris berlabel ("Ringkasan Masalah: ...") sehingga klaim tidak pernah diperiksa sama sekali. Diperbaiki menjadi: label dibuang, isi baris tetap diperiksa.
+
+**Sisa antrean:** P1.5 (laporan recall per kategori), Sprint P3 (kepatuhan FR di UI), P0.3/P0.6 (kerja kurasi hukum).
 
 <!-- ponytail: handoff ini merangkum audit komprehensif hard-gates; perbarui hanya saat ada perubahan kode atau hasil review baru. -->
 

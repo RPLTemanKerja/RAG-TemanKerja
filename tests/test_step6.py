@@ -73,6 +73,38 @@ def run(db_path: str) -> None:
     assert r["answer_kind"] == "insufficient_evidence", r
     print("6) genuine no-evidence case still insufficient_evidence")
 
+    # P2.1 -- klaim yang tidak bersandar pada bukti harus ditolak, meskipun
+    # chunk_id yang disitasi SAH. Sebelumnya rekonsiliasi ID saja sudah cukup
+    # untuk menerbitkan jawaban "grounded".
+    r = generate_grounded_answer(
+        "uang kompensasi PKWT saya belum dibayar", db_path=db_path,
+        llm_fn=lambda _: ("Ringkasan Masalah: Putusan Mahkamah Konstitusi Nomor 21 Tahun 2017 "
+                          "membatalkan seluruh ketentuan kompensasi.\n"
+                          "[CITED_CHUNKS: pp35-2021-pasal-15]"))
+    assert r["answer_kind"] == "insufficient_evidence", r
+    assert r["citations"] == [], r
+    assert "klaim" in r.get("rejected_reason", ""), r
+    print("7) klaim tanpa dukungan bukti ditolak meski chunk_id sah")
+
+    # P2.2 -- nomor pasal/ayat di NARASI yang tidak ada di bukti harus ditolak.
+    # Rekonsiliasi lama hanya membersihkan citations[], narasi dikirim utuh.
+    r = generate_grounded_answer(
+        "uang kompensasi PKWT saya belum dibayar", db_path=db_path,
+        llm_fn=lambda _: ("Ringkasan Masalah: Berdasarkan Pasal 999 ayat (7), kompensasi "
+                          "wajib dibayar dua kali lipat.\n[CITED_CHUNKS: pp35-2021-pasal-15]"))
+    assert r["answer_kind"] == "insufficient_evidence", r
+    assert "Pasal 999" in r.get("rejected_reason", ""), r
+    print("8) nomor pasal fiktif di narasi ditolak")
+
+    # ...tetapi jawaban yang benar-benar bersandar pada bukti harus TETAP lolos.
+    r = generate_grounded_answer(
+        "uang kompensasi PKWT saya belum dibayar", db_path=db_path,
+        llm_fn=lambda _: ("Ringkasan Masalah: Pasal 15 mengatur hak kompensasi bagi pekerja "
+                          "PKWT yang berakhir masa kerjanya.\n[CITED_CHUNKS: pp35-2021-pasal-15]"))
+    assert r["answer_kind"] == "grounded_answer", r
+    assert r["citations"][0]["chunk_id"] == "pp35-2021-pasal-15", r
+    print("9) jawaban yang bersandar pada bukti tetap grounded_answer")
+
 
 def main() -> None:
     with TemporaryDirectory() as tmp:

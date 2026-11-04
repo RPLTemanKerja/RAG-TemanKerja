@@ -91,8 +91,9 @@ def verify_seed(db_path: str) -> None:
 def main() -> None:
     dataset = json.loads(FIXTURE.read_text(encoding="utf-8"))
     cases = dataset["cases"]
-    if len(cases) != 21:
-        raise AssertionError(f"fixture harus 21 kasus, mendapat {len(cases)}")
+    # 23 kasus = 21 baseline + A05/A06 (verifikasi klaim P2.1/P2.2, 2026-11-04).
+    if len(cases) != 23:
+        raise AssertionError(f"fixture harus 23 kasus, mendapat {len(cases)}")
     if any(case["corpus_fingerprint"] != "3dok/33chunk" for case in cases):
         raise AssertionError("fingerprint per kasus tidak konsisten")
 

@@ -5,7 +5,8 @@
     "expected_chunk_ids": "Label manual dari korpus kurasi; bukan output retriever.",
     "faithfulness": "Setiap klaim jawaban mock diaudit manual per klaim; kecocokan ID sitasi saja bukan bukti dukungan.",
     "limitations": "Mock menguji kontrak lokal deterministik, bukan kualitas atau latensi LLM/provider nyata.",
-    "label_audit_2026_11_04": "Audit label ulang: 17/17 gold terjangkau retriever (dengan history); 15/17 gold berada di rank 1. Satu label dilonggarkan karena terbukti menghukum pasal yang relevan (R03). Tidak ada label yang dihapus."
+    "label_audit_2026_11_04": "Audit label ulang: 17/17 gold terjangkau retriever (dengan history); 15/17 gold berada di rank 1. Satu label dilonggarkan karena terbukti menghukum pasal yang relevan (R03). Tidak ada label yang dihapus.",
+    "claim_verification_cases": "A05/A06 ditambahkan 2026-11-04 untuk menguji P2.1/P2.2: keduanya memiliki chunk_id yang SAH di retrieved, sehingga rekonsiliasi ID saja dulu meloloskannya."
   },
   "cases": [
     {
@@ -468,6 +469,52 @@
           "claim": "Pasal yang dikutip memuat ketentuan pekerja perempuan yang sakit pada masa haid.",
           "supported": true,
           "basis": "UU 13/2003 Pasal 81 pada chunk kurasi."
+        }
+      ]
+    },
+    {
+      "id": "A05-klaim-palsu-sitasi-sah",
+      "query": "Berapa uang kompensasi PKWT yang seharusnya saya terima?",
+      "expected_chunk_ids": [
+        "pp35-2021-pasal-15"
+      ],
+      "k": 3,
+      "expected_answer_kind": "insufficient_evidence",
+      "kategori": "verifikasi_klaim",
+      "rationale": "Retrieval menemukan pasal yang tepat, tetapi jawaban mock mengklaim Putusan MK yang tidak ada di bukti. Uji P2.1: chunk_id sah TIDAK cukup; klaim harus bersandar pada bukti.",
+      "corpus_fingerprint": "3dok/33chunk",
+      "mock_citation_ids": [
+        "pp35-2021-pasal-15"
+      ],
+      "mock_answer": "Ringkasan Masalah: Putusan Mahkamah Konstitusi Nomor 21 Tahun 2017 membatalkan seluruh ketentuan kompensasi sehingga pekerja kehilangan haknya.",
+      "manual_claim_audit": [
+        {
+          "claim": "Putusan Mahkamah Konstitusi Nomor 21 Tahun 2017 membatalkan seluruh ketentuan kompensasi sehingga pekerja kehilangan haknya.",
+          "supported": false,
+          "basis": "PP 35/2021 Pasal 15 yang disitasi mengatur hak kompensasi PKWT dan sama sekali tidak menyebut Putusan MK 21."
+        }
+      ]
+    },
+    {
+      "id": "A06-pasal-fiktif-di-narasi",
+      "query": "Berapa uang kompensasi PKWT yang seharusnya saya terima?",
+      "expected_chunk_ids": [
+        "pp35-2021-pasal-15"
+      ],
+      "k": 3,
+      "expected_answer_kind": "insufficient_evidence",
+      "kategori": "verifikasi_klaim",
+      "rationale": "Uji P2.2: narasi menyebut Pasal 999 ayat (7) yang tidak ada di bukti. Rekonsiliasi lama hanya membersihkan citations[], narasi dikirim utuh.",
+      "corpus_fingerprint": "3dok/33chunk",
+      "mock_citation_ids": [
+        "pp35-2021-pasal-15"
+      ],
+      "mock_answer": "Ringkasan Masalah: Berdasarkan Pasal 999 ayat (7), kompensasi wajib dibayar dua kali lipat dari ketentuan biasa.",
+      "manual_claim_audit": [
+        {
+          "claim": "Berdasarkan Pasal 999 ayat (7), kompensasi wajib dibayar dua kali lipat dari ketentuan biasa.",
+          "supported": false,
+          "basis": "Tidak ada Pasal 999 pada korpus; Pasal 15 hanya mengatur hak dan perhitungan kompensasi PKWT."
         }
       ]
     }
