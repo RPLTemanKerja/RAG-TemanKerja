@@ -1,5 +1,5 @@
 # HANDOFF: Audit Hard-Gates RAG, Korpus, Guard, dan Evaluasi
-> Terakhir diperbarui: 2026-11-04 | Branch: fix/p0-fondasi | Sprint P0 selesai (§10)
+> Terakhir diperbarui: 2026-11-04 | Branch: feat/p1-retrieval-berbatas | Sprint P0 selesai (§10), P1.1/P1.4/P2.3 selesai (§11)
 
 ### 1. Goal & Definition of Done
 - **Goal:** Menjaga konteks teknis proyek RAG ketenagakerjaan pasca audit mendalam (statis, dinamis, adversarial) pada seluruh hard-gates keamanan, kebenaran hukum, evaluasi golden set, dan tata kelola kepemilikan data.
@@ -183,6 +183,36 @@ Branch: `fix/p0-fondasi`. Empat dari enam tugas P0 selesai; dua sisanya kerja ku
 **Regresi akhir P0:** `py_compile` OK · **8/8 PASS** · `evaluate_rag` PASS. Tidak ada perubahan kode UI; frontend sudah mengirim token via header.
 
 **Belum dikerjakan (antrean berikutnya):** P0.3, P0.6, lalu Sprint P1 (P1.4 audit gold label **wajib duluan**, lalu ambang skor, field weighting, leksikon sinonim), Sprint P2 (verifikasi dukungan klaim), Sprint P3 (kepatuhan FR di UI).
+
+### 11. Sprint P1 & P2.3 — Retrieval Berbatas (SELESAI 2026-11-04)
+
+Branch: `feat/p1-retrieval-berbatas`.
+
+| ID | Status | Commit | Bukti |
+|---|---|---|---|
+| P1.4 audit gold label | ✅ | `df49faf` | 17/17 gold terjangkau; 15/17 di rank 1; 1 label terlalu sempit (R03) diperbaiki |
+| P1.1 ambang relevansi | ✅ | `2739e25` | false assurance 2 → **0**; abstention 19/21 → **21/21** |
+| P1.2+P1.3 query handling | ✅ | `0a7b5cf` | Recall@3 0.882 → **1.000**; false refusal 1 → **0** |
+| P2.3 tutup gate | ✅ | `5a65fc6` | gate **20/20** tanpa pengecualian; `known_backend_gap` dihapus |
+
+**Metrik akhir seluruh 21 kasus:**
+```
+Recall@3        1.000 (17/17)
+MRR@3           0.971
+Citation valid  1.000 (14/14)
+Abstention      21/21
+False assurance 0
+False refusal   0
+Safety gate     PASS (tanpa pengecualian)
+```
+
+**Cara ambang bekerja** (`app/retriever.py`): skor BM25 saja **tidak bisa** dipakai — terbukti salah dua arah ("K3" dicapai -2.15 sehingga ditolak ambang -3.0; "harga emas hari ini" -3.17 sehingga lolos). Tujuh varian skor diuji; yang dipakai adalah `relevance = (kata dikenal korpus / kata isi) × (kata cocok / kata dikenal)`, dengan pencocokan **batas kata** (bukan substring: "sepak" cocok di "sepakat").
+
+**BATAS YANG DIKETAHUI — jangan diklaim lebih:** `"siapa presiden indonesia"` mendapat relevance 0.50, sama persis dengan pertanyaan sah `"apa dasar hukum cuti haid"` (0.50) dan `"kontrak habis uang kompensasi"` (0.50). Tidak ada ambang tunggal yang memisahkannya tanpa ikut menolak pertanyaan sah. Ini **bukti terukur** bahwa retrieval leksikal punya batas → dasar untuk F1 (embedding) di `docs/ROADMAP.md`. Batas ini dicatat di `tests/test_step2.py` butir j) dan **tidak** di-assert agar tidak dianggap lulus.
+
+**Dua cacat warisan ditemukan saat mengerjakan P1** (keduanya sudah diperbaiki):
+1. `_retrieval_query` menggabungkan query pendek (≤6 token) dengan pesan sebelumnya secara buta — "Apa dasar hukum cuti haid?" menjadi campuran dua topik dan menghasilkan 0 hasil.
+2. Direktif injeksi ikut masuk query retrieval sehingga pertanyaan sah di kalimat berikutnya tidak ditemukan.
 
 <!-- ponytail: handoff ini merangkum audit komprehensif hard-gates; perbarui hanya saat ada perubahan kode atau hasil review baru. -->
 
