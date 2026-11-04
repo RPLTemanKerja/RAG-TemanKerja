@@ -6,6 +6,7 @@ Memakai database sementara + seed deterministik, sehingga tes tidak bergantung
 pada data/teman_kerja.db (gitignored) dan tetap lulus pada fresh clone.
 """
 
+import json
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -54,6 +55,23 @@ def run(db_path: str) -> None:
         llm_fn=lambda _: "Jawaban.\n[CITED_CHUNKS: pp35-2021-pasal-40]")
     assert r["needs_clarification"] is True, r
     print("4) missing tenure/status requests clarification")
+
+    # P0.4: kegagalan provider TIDAK boleh menyamar sebagai "pasal tidak ditemukan".
+    down = json.dumps({"status": "provider_unavailable", "assistant_message": "x"})
+    r = generate_grounded_answer("uang kompensasi PKWT saya belum dibayar",
+                                 db_path=db_path, llm_fn=lambda _: down)
+    assert r["answer_kind"] == "service_unavailable", r
+    assert r["answer_kind"] != "insufficient_evidence", r
+    assert r["citations"] == [] and r["needs_clarification"] is False, r
+    assert "tidak dapat dihubungi" in r["assistant_message"], r
+    assert "belum menemukan dasar hukum" not in r["assistant_message"], r
+    print("5) provider outage reported as service_unavailable, not missing law")
+
+    # Kontrol: korpus benar-benar tidak punya jawabannya -> tetap insufficient_evidence.
+    r = generate_grounded_answer("resep nasi goreng", db_path=db_path,
+                                 llm_fn=lambda _: "tidak terpanggil")
+    assert r["answer_kind"] == "insufficient_evidence", r
+    print("6) genuine no-evidence case still insufficient_evidence")
 
 
 def main() -> None:

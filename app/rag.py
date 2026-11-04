@@ -20,6 +20,12 @@ INSUFFICIENT = (
     "langsung ke serikat pekerja atau LBH setempat."
 )
 
+SERVICE_UNAVAILABLE = (
+    "Layanan penyusun jawaban sedang tidak dapat dihubungi, sehingga jawaban belum bisa "
+    "disusun saat ini. Ini bukan berarti dasar hukumnya tidak tersedia. Silakan coba lagi "
+    "beberapa saat lagi, atau rujuk pertanyaan Anda ke serikat pekerja atau LBH setempat."
+)
+
 _CITE_RE = re.compile(r"\[CITED_CHUNKS:\s*([^\]]*)\]", re.IGNORECASE)
 _TOKEN_RE = re.compile(r"[A-Za-z0-9]+")
 _SPECIFIC_RIGHTS_RE = re.compile(r"\b(hak|pesangon|kompensasi)\b", re.IGNORECASE)
@@ -113,6 +119,21 @@ def _build_prompt(user_message: str, chunks: list[dict], history: list[dict] | N
     )
 
 
+def _provider_failed(raw: str) -> bool:
+    """Deteksi kegagalan provider, bukan jawaban model.
+
+    `_call_9router` mengembalikan envelope JSON berstatus `provider_unavailable`
+    saat gateway mati/timeout. Tanpa deteksi ini, envelope tersebut gagal dicocokkan
+    regex sitasi dan jawaban berakhir sebagai `insufficient_evidence` — pengguna
+    diberi tahu dasar hukumnya tidak ada padahal yang gagal adalah layanannya.
+    """
+    try:
+        payload = json.loads(raw)
+    except (ValueError, TypeError):
+        return False
+    return isinstance(payload, dict) and payload.get("status") == "provider_unavailable"
+
+
 def generate_grounded_answer(user_message: str, history: list[dict] = None,
                               db_path: str = "data/teman_kerja.db",
                               llm_fn=None) -> dict:
@@ -127,6 +148,9 @@ def generate_grounded_answer(user_message: str, history: list[dict] = None,
         return {"answer_kind": "insufficient_evidence", "assistant_message": INSUFFICIENT + clarification,
                 "citations": [], "needs_clarification": needs_clarification}
     raw = (llm_fn or ask_llm)(_build_prompt(user_message, chunks, history))
+    if _provider_failed(raw):
+        return {"answer_kind": "service_unavailable", "assistant_message": SERVICE_UNAVAILABLE,
+                "citations": [], "needs_clarification": False}
     m = _CITE_RE.search(raw)
     cited = [i.strip() for i in (m.group(1) if m else "").replace(";", ",").split(",") if i.strip()]
     clean = _CITE_RE.sub("", raw).strip()

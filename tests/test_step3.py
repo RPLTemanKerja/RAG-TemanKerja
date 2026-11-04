@@ -105,11 +105,17 @@ def main() -> None:
         assert r["answer_kind"] == "insufficient_evidence" and r["citations"] == [], r
         print("3c) fake-only citation -> fallback tanpa sitasi")
 
+        # Provider outage adalah kegagalan layanan, BUKAN bukti bahwa dasar hukum tidak ada.
+        # Sebelumnya tes ini mengunci perilaku bug: outage dilaporkan sebagai
+        # insufficient_evidence sehingga pengguna diberi tahu pasalnya tidak tersedia
+        # padahal yang gagal adalah gateway LLM.
         unavailable = lambda p: '{"status": "provider_unavailable"}'
         r = generate_grounded_answer(QUESTION, db_path=db, llm_fn=unavailable)
-        assert r["answer_kind"] == "insufficient_evidence", r
+        assert r["answer_kind"] == "service_unavailable", r
+        assert r["answer_kind"] != "insufficient_evidence", r
         assert r["citations"] == [], r
-        print("4) unavailable provider fallback ok")
+        assert "belum menemukan dasar hukum" not in r["assistant_message"], r
+        print("4) unavailable provider -> service_unavailable (bukan insufficient_evidence)")
 
         if os.getenv("LIVE_PROVIDER_SMOKE") == "1":
             r = generate_grounded_answer(QUESTION, db_path=db)
