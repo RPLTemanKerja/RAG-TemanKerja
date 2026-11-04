@@ -1,5 +1,5 @@
 # HANDOFF: Audit Hard-Gates RAG, Korpus, Guard, dan Evaluasi
-> Terakhir diperbarui: 2026-11-04 | Branch: feat/p2-verifikasi-klaim | Sprint P0 (§10), P1 (§11), P2 (§12) selesai
+> Terakhir diperbarui: 2026-11-04 | Branch: feat/p3-kepatuhan-fr | Sprint P0 (§10), P1 (§11), P2 (§12), P3 (§13) selesai
 
 ### 1. Goal & Definition of Done
 - **Goal:** Menjaga konteks teknis proyek RAG ketenagakerjaan pasca audit mendalam (statis, dinamis, adversarial) pada seluruh hard-gates keamanan, kebenaran hukum, evaluasi golden set, dan tata kelola kepemilikan data.
@@ -250,6 +250,27 @@ Kata isinya sama, maknanya dibalik. NLI sejati ada di `docs/ROADMAP.md` F2. Kare
 **Bug yang ditemukan saat mengerjakan P2** (sudah diperbaiki): `extract_claims` versi awal membuang seluruh baris berlabel ("Ringkasan Masalah: ...") sehingga klaim tidak pernah diperiksa sama sekali. Diperbaiki menjadi: label dibuang, isi baris tetap diperiksa.
 
 **Sisa antrean:** P1.5 (laporan recall per kategori), Sprint P3 (kepatuhan FR di UI), P0.3/P0.6 (kerja kurasi hukum).
+
+### 13. Sprint P3 — Kepatuhan FR di UI (SELESAI 2026-11-04)
+
+Branch: `feat/p3-kepatuhan-fr`. Fokus: membuat fitur yang SUDAH ada di backend dapat dipakai pengguna.
+
+| FR | Sebelum | Sesudah | Bukti |
+|---|---|---|---|
+| FR-011 katalog | tab selalu "tidak ditemukan" | 3 peraturan tampil saat dibuka | Puppeteer: 3 `article.law` tanpa mengetik |
+| FR-004 draf aduan | dead code, tak terjangkau | `POST /api/v1/documents/draft` | `legal_basis` 0 → **1** |
+| FR-008 ringkasan LBH | fungsi ada, tak terjangkau | endpoint `kind=lbh` | HTTP 200 + consent ditegakkan |
+| FR-009 format jawaban | 1 format | `ringkasan` / `panduan`, asing → default | prompt diverifikasi per format |
+
+**Kontrak yang sebelumnya pecah:** `documents.py:41` mewajibkan `version` + `provenance` pada sitasi, tetapi `rag.py` tidak pernah menghasilkannya — sehingga 201 baris `documents.py` yang lulus 9/9 tes tidak pernah sampai ke pengguna. Sekarang `rag.py` mengeluarkan keduanya dari data nyata (jenis+nomor+tahun, URL resmi), **tidak mengarang**.
+
+**Cacat UI yang ditemukan saat uji browser:** `service_unavailable` ditampilkan sebagai "Belum ada dasar hukum terverifikasi" — menyesatkan secara hukum karena yang gagal adalah layanan, bukan korpusnya. Diperbaiki: `renderAssistant` kini menerima `answer_kind`.
+
+**Yang TIDAK dibuat meski diminta dokumen:** *decision tree* (format ketiga FR-009). Tidak ada dukungan backend untuknya; membuatnya hanya untuk mencentang daftar akan menyesatkan.
+
+**Verifikasi:** `py_compile` OK · 8/8 tes PASS · `evaluate_rag` PASS · uji browser nyata dengan Puppeteer (katalog, format, jalur `service_unavailable`).
+
+**Sisa antrean:** P1.5 (laporan recall per kategori), P0.3/P0.6 (kerja kurasi hukum — butuh tim), FR-010 panel admin (status Must, belum disentuh).
 
 <!-- ponytail: handoff ini merangkum audit komprehensif hard-gates; perbarui hanya saat ada perubahan kode atau hasil review baru. -->
 
