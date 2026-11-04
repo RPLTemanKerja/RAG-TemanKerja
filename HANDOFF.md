@@ -144,5 +144,24 @@ Audit ulang dengan menjalankan kode (bukan membaca saja) menemukan 4 cacat yang 
 
 **Rencana perbaikan** untuk seluruh temuan di atas beserta batasan prototype: `docs/ROADMAP.md`.
 
+### 9. Restrukturisasi Repositori 2026-11-04
+
+Repo disiapkan untuk kolaborasi tim (remote: `RPLTemanKerja/RAG-TemanKerja`). Tidak ada perubahan kode aplikasi pada tahap ini — murni dokumentasi dan tata kelola.
+
+**Yang berubah:**
+
+| Perubahan | Detail |
+|---|---|
+| README ditulis ulang | Dari stub satu baris menjadi README lengkap: status kapabilitas berbukti, arsitektur, quickstart terverifikasi, isi korpus, batasan |
+| Dokumentasi dipusatkan | `IMPLEMENTATION_PLAN.md`, `RAG_ARCHITECTURE.md`, `REQUIREMENTS_AND_DECISIONS.md`, `CONTEXT_SETUP.md` → `docs/`; `STRUKTUR_NAVIGASI.md` → `docs/NAVIGATION.md`; `RAG_ROADMAP.md` → `docs/ROADMAP.md` |
+| PDF dihapus dari repo | `docs/references/doktek-rpl-1.pdf` diganti `docs/DOKUMENTASI_RPL.md` (transkripsi Markdown lengkap). PDF asli tetap di mesin pengembang (gitignored) dan dapat dipulihkan dari riwayat git |
+| `.gitignore` diperluas | Tambah `.agents/`, `[MATERI*]`, `.doktek_img/`, dan aturan Next.js (`out/`, `coverage/`, `.pnp`, `*.tsbuildinfo`, `next-env.d.ts`) |
+
+**Yang sengaja TIDAK dimasukkan repo:** `[MATERI PERTEMUAN 8].pdf/.md` (materi kuliah, bukan artefak proyek), `.agents/skills/` (tooling agent pribadi), `data/teman_kerja.db` (database lokal, cukup di-seed).
+
+**Branch aktif:** `feat/dokumentasi-md-dan-roadmap`. `main` di remote sudah menerima merge riwayat lokal (commit `8597541`). Branch tim `frontend-nextjs` (scaffold Next.js di `rag-temankerja/`) **tidak disentuh**.
+
+**Verifikasi pada commit ini:** `py_compile` OK · 8/8 tes PASS · `evaluate_rag.py` PASS · seluruh tautan markdown relatif valid · tidak ada PDF/DB/.env di tree.
+
 <!-- ponytail: handoff ini merangkum audit komprehensif hard-gates; perbarui hanya saat ada perubahan kode atau hasil review baru. -->
 
