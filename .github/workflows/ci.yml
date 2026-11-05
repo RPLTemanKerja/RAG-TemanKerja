@@ -43,7 +43,7 @@ jobs:
           for t in tests/test_step1.py tests/test_step2.py tests/test_step3.py \
                    tests/test_step4.py tests/test_step5.py tests/test_step6.py \
                    tests/test_step7.py tests/test_step8.py tests/test_step9.py \
-                   tests/test_step10.py tests/test_step11.py tests/test_step12.py \
+                   tests/test_step10.py tests/test_step11.py tests/test_step12.py tests/test_step13.py \
                    tests/test_documents.py; do
             echo "::group::$t"
             python3 "$t"

@@ -920,3 +920,31 @@ Sebelum perbaikan: **pesangon → `ungrounded_generation`, kompensasi → `ungro
 **Tes permanen:** LI.1–LI.4 di `tests/test_step12.py`. **13/13 tes PASS**, gate holdout tidak berubah.
 
 **Pelajaran:** mock hanya membuktikan kontrak internal. Tiga bug di atas semuanya lolos dari 13 skrip tes dan gate — dan semuanya menghadang pertanyaan hukum yang paling sering ditanyakan pekerja. Uji provider nyata sebelum demo **bukan** formalitas.
+
+### UI-2 — Indikator progres — `DONE` (2026-11-05)
+
+Satu-satunya butir yang dikerjakan dari keputusan D-3. Optimasi latensi (O1–O6) tetap `UNDONE`.
+
+**Desain yang dipilih dan alasannya:**
+
+Indikator ini berbasis **waktu**, bukan laporan tahap dari server. Server tidak mengirim progres per tahap karena kontrak respons sengaja tetap satu JSON utuh — verifikasi klaim harus selesai **sebelum** jawaban ditampilkan. Itu juga alasan streaming (O1) ditolak.
+
+Konsekuensi yang harus jujur: label seperti "Memeriksa dukungan klaim…" adalah **perkiraan yang mengikuti durasi khas**, bukan klaim bahwa server sedang berada di tahap itu. Urutan tahapnya nyata (retrieval ~1 ms, sisanya generasi + verifikasi), tetapi waktunya tidak akurat per request.
+
+**Lima tahap:**
+```
+0s     Menelaah pertanyaan…
+2,5s   Mencari pasal yang relevan…
+7s     Menyusun jawaban…
+14s    Memeriksa dukungan klaim…
+22s    Masih memeriksa — proses ini memang memakan waktu…
+```
+Tahap terakhir ditambahkan karena p95 nyata 24–29 detik; tanpa itu pengguna melihat teks yang sama sejak detik ke-14 dan mengira sistem hang.
+
+**Terverifikasi di browser nyata** dengan provider sungguhan: label berganti 2 tahap berbeda, timer berjalan (`· 20s`), titik animasi aktif (opacity 0,81), elemen hilang kembali setelah jawaban terbit.
+
+**Tes permanen:** `tests/test_step13.py` — termasuk dua asersi yang menjaga keputusan D-3 tidak dilanggar tanpa sengaja:
+- `EventSource`/`ReadableStream`/`getReader` **tidak boleh** muncul (streaming = menerbitkan sebelum verifikasi)
+- `renderAssistant` dipanggil **setelah** `await response.json()`, bukan sebelumnya
+
+**14/14 tes PASS.**
