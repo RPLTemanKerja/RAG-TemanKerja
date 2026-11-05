@@ -92,6 +92,7 @@ def main() -> None:
             assert expected in ids(r), f"i) {in_scope!r} -> {ids(r)}"
         print("i) pertanyaan singkat dalam ranah tetap terjawab")
 
+
         # BATAS YANG DIKETAHUI -- sengaja TIDAK di-assert, dicatat agar tidak
         # terlupakan. "siapa presiden indonesia" hanya menyisakan kata
         # "indonesia" yang dikenal korpus, sehingga skor relevansinya 0.50 --
@@ -102,6 +103,22 @@ def main() -> None:
         # product final (docs/ROADMAP.md F1).
         leaked = search_law("siapa presiden indonesia", db_path=db)
         print(f"j) BATAS DIKETAHUI: 'siapa presiden indonesia' -> {ids(leaked) or '[] (bersih)'}")
+
+        # Pesan panjang yang WAJAR harus tetap menemukan pasal. Skor relevansi
+        # dihitung per segmen karena pesan utuh mendilusi skor: sebelum
+        # perbaikan, tiga pesan 29-48 kata semuanya menghasilkan 0 hasil.
+        for label, long_query in (
+            ("29 kata", "Saya sudah bekerja di perusahaan ini selama tiga tahun dengan status "
+                        "PKWTT dan sekarang saya di-PHK secara sepihak tanpa alasan yang jelas. "
+                        "Saya bingung harus bagaimana. Berapa pesangon saya?"),
+            ("48 kata", "Selamat pagi, terima kasih sudah mau membantu saya. Saya seorang "
+                        "pekerja di sebuah perusahaan swasta di Bandung. Sudah tiga tahun saya "
+                        "bekerja di sana. Kemarin saya dipanggil HRD dan diberitahu bahwa saya "
+                        "di-PHK. Mohon penjelasan mengenai hak pesangon saya."),
+        ):
+            r = search_law(long_query, db_path=db)
+            assert r, f"k) pesan panjang {label} -> [] (regresi segmentasi)"
+        print("k) pesan panjang natural tetap menemukan pasal")
 
         r0 = search_law("pesangon masa kerja 3 tahun", db_path=db)
         assert set(r0[0]) >= {"chunk_id", "document_id", "document_title", "document_type",

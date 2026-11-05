@@ -1,134 +1,149 @@
-# HANDOFF: Audit Hard-Gates RAG, Korpus, Guard, dan Evaluasi
-> Terakhir diperbarui: 2026-11-04 | Branch: feat/p3-kepatuhan-fr | Sprint P0 (§10), P1 (§11), P2 (§12), P3 (§13) selesai
+# HANDOFF: RAG Teman Kerja — Audit Menyeluruh, Perbaikan 5 Tahap, Siap Demo Prototipe
+> Terakhir diperbarui: 2026-11-05 10:35 | Branch: `fix/rag-live-gagal` | Commit: `2dbd1f1` (working tree clean)
 
 ### 1. Goal & Definition of Done
-- **Goal:** Menjaga konteks teknis proyek RAG ketenagakerjaan pasca audit mendalam (statis, dinamis, adversarial) pada seluruh hard-gates keamanan, kebenaran hukum, evaluasi golden set, dan tata kelola kepemilikan data.
+- **Goal:** Audit menyeluruh sistem backend + RAG terhadap standar skill `rag-architect`, lalu perbaiki temuan yang berdampak hukum. Sebelum sesi ini, seluruh pengujian memakai `mock_llm` sehingga kegagalan nyata tidak pernah terlihat.
 - **Definition of Done (DoD):**
-  - [x] **P1 — ekspansi UU 6/2023:** 19 chunk sumber BPK; seeder multi-file; normalisasi UMP; fallback/banner dan tes retrieval/e2e diperbarui; suite 7/7 PASS.
-  - [x] **P2 — ekspansi UU 13/2003 dan guard:** 3 chunk Pasal 81/86/104, koreksi Pasal 104(2–3), guard APD/helm/cuti melahirkan, probe; suite 7/7 PASS.
-  - [x] **P3–P5 — dokumen & evaluasi:** fungsi draf bipartit/ringkasan LBH dengan consent eksplisit dan tanpa kirim otomatis; golden set 21 kasus dan evaluator; tes dokumen 9/9 PASS.
-  - [x] **Audit Hard-Gates & Adversarial Test:** 10 hard-gates diuji dan dipetakan (2 LULUS, 7 GAGAL, 1 UNKNOWN).
-  - [x] **Graphify Code Knowledge Graph:** visualisasi dan pemetaan AST 20 berkas kode ke `graphify-out/` (114 node, 253 edge, 9 community).
-  - [ ] **Gate cross-family belum tertutup (BLOCKED / OPEN):** review independen via Claude unavail dari sisi provider; kualitas gate tidak boleh didegradasi tanpa izin.
-  - [ ] **5 Prioritas Perbaikan Hard-Gates:** penanganan gap semantik sitasi, guard helm campuran & riwayat, otentikasi session token, PII/retensi, dan persistensi provenance/versi.
+  - [x] Audit lengkap: 15 temuan RAG (K-1..K-15) + 13 temuan backend (B-1..B-13), semua dibuktikan dengan eksekusi
+  - [x] Reviewer independen lintas keluarga model (Gemini 4 Argon); setiap klaimnya diverifikasi ulang
+  - [x] Rencana perbaikan 5 tahap, tiap butir punya kriteria lulus yang bisa gagal
+  - [x] **Tahap 0** — alat ukur jujur (dev/holdout, 40 kasus, evaluator nyata terpisah)
+  - [x] **Tahap 1** — A1–A4: tutup 5 jalur penerbitan pernyataan hukum keliru
+  - [x] **Tahap 2** — B1–B8: perbaiki retrieval, injeksi, multi-turn, batas
+  - [x] **Tahap 3** — C4–C8: observability, trigger FTS, format, DB parsial, CI
+  - [x] A-1 (regresi UI), B-8, B-9, B-10, UI-1, LI.1–LI.4
+  - [x] UI-2 indikator progres (keputusan D-3)
+  - [x] Uji end-to-end dengan provider NYATA: 5/5 benar
+  - [ ] PR #6 belum di-merge
+  - [ ] O1–O6 optimasi latensi — **sengaja DITUNDA** (lihat §7)
+  - [ ] D-2/D-4/D-5 — butuh keputusan tim (bukan coding)
 
 ### 2. Current State
-- **Status Proyek:** In Progress (Audit Selesai; Temuan Hard-Gates Perlu Remediasi).
-- **Git State:** Branch `main`, HEAD `ca90bcc`; status kerja:
-  - Modified: `HANDOFF.md`
-  - Untracked: (tidak ada — semua artefak proyek sudah dilacak)
-  - Ignored: `graphify-out/`, `.agents/`, `[MATERI*]`, `data/teman_kerja.db`
-  - Git log 5 commit terakhir:
-    * `ca90bcc` P3-P5: domain documents + golden eval, terima-dengan-catatan
-    * `58bee9b` P2: guard helm/history + koreksi 104(2-3), terima-dengan-catatan
-    * `a5d7de7` P2: ekspansi korpus UU 13/2003 (pasal 81/86/104) + probe + guard APD
-    * `386714a` P1: ekspansi korpus UU 6/2023 + fix retrieval UMP + ketatkan test
-    * `2839f6a` docs: generate HANDOFF.md via handoff skill
-- **Runtime Environment:**
-  - Python: `3.14.8` (stdlib)
-  - SQLite: `3.51.2` (dengan ekstensi FTS5 terintegrasi)
-- **Health Check & Tests Aktual:**
-  - Build/Syntax: `py_compile` exit 0 (seluruh modul Python valid tanpa error sintaks).
-  - Deterministic Tests:
-    * `python3 tests/test_step1.py` ➔ **PASS** (exit 0)
-    * `python3 tests/test_step2.py` ➔ **PASS** (exit 0)
-    * `python3 tests/test_step3.py` ➔ **PASS** (exit 0)
-    * `python3 tests/test_step6.py` ➔ **PASS** (exit 0)
-    * `python3 tests/test_documents.py` ➔ **PASS 9/9** (exit 0)
-  - Golden Set Evaluator (`python3 scripts/evaluate_rag.py`):
-    * Recall@3: `1.000` (17/17)
-    * MRR: `0.941`
-    * Validity: `1.000`
-    * Abstention: `19/21` (18/18 pada baseline teruji)
-    * False-assurance: `2` (terdeteksi pada celah semantik A02/A04)
-    * Unsupported claims: `3`
-  - Safe-Skipped Tests (dikoreksi 2026-11-04):
-    * `tests/test_step4.py`, `test_step5.py`, `test_step7.py` **tidak lagi di-skip** — ketiganya sudah dijalankan dan **PASS (exit 0)**. Klaim skip sebelumnya mencerminkan sesi audit yang tidak mengeksekusinya, bukan tes yang rusak.
-    * Suite lengkap terkini: **8/8 PASS** (`test_step1..7` + `test_documents`), `py_compile` exit 0, `scripts/evaluate_rag.py` exit 0.
-    * `scripts/seed_corpus.py` tetap di-SKIP pada mode audit (menghindari penulisan/reset DB lokal tanpa mandat).
-- **Catatan Risiko / Celah Hard-Gates:**
-  * Sitasi semata mencocokkan ID di database tanpa semantic claim verification.
-  * Guard helm K3 campuran bocor pada kalimat majemuk (`helm K3 wajib, bukan helm motor`).
-  * Guard inheritance memeriksa 6 riwayat percakapan tanpa pembatas pergantian topik.
-  * Autentikasi sesi mengizinkan token `NULL`/legacy dan token dikirim via query string.
-  * Chat disimpan mentah (plaintext) dan diteruskan ke provider LLM tanpa redaksi PII maupun retensi TTL.
-  * Provenance dan version tidak dipersist ke tabel database dokumen.
-  * Gate cross-family tertahan (provider Claude unavail).
+- **Status Proyek:** **Siap demo sebagai prototipe penelitian.** Menjawab benar saat bukti ada, abstain saat tidak, menolak angka/peraturan karangan.
+- **Git State:** Clean. Branch `fix/rag-live-gagal`, **7 commit** di atas `0c5fc68`, semuanya sudah di-commit, belum di-push.
+- **Health Check (dijalankan pada commit ini):**
+  - `py_compile app/*.py tests/*.py scripts/*.py` → **PASS**
+  - Tests: **14/14 PASS** (test_step1..13 + test_documents)
+  - Gate (holdout): Recall@3 **1.000** (6/6) · MRR **1.000** · Citation validity **1.000** (5/5) · Abstention **8/8** · False refusal **0** · False assurance **0** · Retrieval bocor **0** · Safety gate **PASS**
+  - Dev set: Recall@3 **0.880** (22/25) · Abstention **32/32** · False refusal **0**
+  - Provider nyata: **5/5** pertanyaan uji benar (pesangon, kompensasi PKWT, UMP, cuti haid, luar ranah)
+  - CI: `.github/workflows/ci.yml` ada, mencakup seluruh 14 tes
+  - DB lokal: 3 dokumen / 33 chunk (drift 2/30 sudah diperbaiki otomatis oleh C7)
+
+**Metrik perjalanan dev sepanjang sesi:** Recall@3 `0.596 → 0.731 → 0.808 → 0.880`; abstention `21/32 → 32/32`.
 
 ### 3. How to Run & Environment Setup (Reproducibility)
-- **Prerequisites:** Python 3.14+ (stdlib), SQLite 3.51+; gateway 9Router aktif di `http://127.0.0.1:20128`. Kredensial tidak boleh ditulis di repo/dokumen.
-- **Knowledge Graph CLI:** `graphify extract . --code-only` lalu `graphify cluster-only . --no-label` (artefak di `graphify-out/`).
-- **Seed Corpus:** `python3 scripts/seed_corpus.py` (memuat `data/seeds/*.json` ke SQLite/FTS).
-- **Start Dev Server:** `python3 app/server.py` (port 8000).
-- **Run Tests / Validation:**
-  - `python3 -m py_compile app/*.py tests/*.py scripts/*.py`
-  - `for t in tests/test_step1.py tests/test_step2.py tests/test_step3.py tests/test_step6.py; do python3 $t; done`
-  - `python3 tests/test_documents.py`
-  - `python3 scripts/evaluate_rag.py`
-- **Smoke Test Endpoint:** `python3 -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health').read().decode())"`.
+- **Prerequisites:** Python 3.11+ (diuji 3.14), SQLite dengan FTS5, gateway LLM via CLI `nine-api` di `PATH`. **Tidak ada dependensi pihak ketiga.**
+- **Seed korpus:** `python3 scripts/seed_corpus.py` — opsional; `run_server()` memanggil `ensure_corpus()` otomatis (termasuk memperbaiki DB **parsial**, bukan hanya kosong).
+- **Start server:** `python3 app/server.py` (port 8000)
+- **Run tests:**
+  ```bash
+  python3 -m py_compile app/*.py tests/*.py scripts/*.py
+  for t in tests/test_step{1,2,3,4,5,6,7,8,9,10,11,12,13}.py tests/test_documents.py; do python3 "$t"; done
+  python3 scripts/evaluate_rag.py          # GATE: hanya holdout (dibekukan sha256)
+  python3 scripts/evaluate_rag.py --dev    # laporan dev (untuk tuning, bukan gate)
+  ```
+- **Smoke test provider nyata (WAJIB sebelum demo):**
+  ```bash
+  curl -s http://127.0.0.1:8000/api/v1/health
+  curl -s -X POST http://127.0.0.1:8000/api/v1/chat \
+    -H 'Content-Type: application/json' \
+    -d '{"message":"Berapa pesangon saya? Saya sudah bekerja 3 tahun PKWTT dan di-PHK sepihak."}'
+  # Ekspektasi: answer_kind=grounded_answer, cites pasal-40 + uu6-156 + pp35-43, ~24 detik
+  ```
+- **Evaluasi perilaku dengan provider nyata (opt-in, memakai kuota ~15 s/sampel):**
+  ```bash
+  LIVE=1 python3 scripts/evaluate_live_rag.py --n 10
+  ```
+- **Env var:** `TEMAN_KERJA_MODEL` (default `ag/gemini-3.8-flash-high`), `TEMAN_KERJA_DEBUG` (log level DEBUG)
 
 ### 4. Agent Activity & Command Log (High-Signal Audit Trail)
-- `[ACT-01]` **Graphify Knowledge Graph**: Jalankan ekstraksi AST pada 20 file kode, kelompokkan dalam 9 community (114 node, 253 edge), hasilkan `graph.json`, `graph.html`, dan `GRAPH_REPORT.md` di `graphify-out/`. Verifikasi `.gitignore` sudah mengecualikan `graphify-out/`.
-- `[CMD-01]` `graphify extract . --code-only && graphify cluster-only . --no-label` ➔ **PASS**: 114 nodes, 253 edges, 9 communities.
-- `[ACT-02]` **Audit Statis & Dinamis Hard-Gates**: Evaluasi 10 gerbang kepatuhan arsitektur, keamanan data, dan integritas hukum:
-  1. **Sitasi ID dari retrieval**: **LULUS** (`app/rag.py:133-139`) — Sitasi diverifikasi terhadap daftar ID chunk yang di-retrieve; ID fiktif ditolak (`insufficient_evidence`).
-  2. **Sitasi mendukung klaim**: **GAGAL** (`app/rag.py:140-143`) — Backend hanya memverifikasi kecocokan ID sumber. Contoh adversarial: klaim Putusan MK dengan sitasi ID sah UMP tetap lolos sebagai grounded. Pada evaluator (`evaluate_rag.py:143-159`), kasus A02/A04 di-exclude dari safety gate evaluator (`known_backend_gap`).
-  3. **Helm K3 campuran**: **GAGAL** (`app/rag.py:34`) — Pola regex `_HELM_NON_K3_RE` bocor pada kasus kalimat majemuk `helm K3 wajib, bukan helm motor` sehingga lolos ke Pasal 86 alih-alih di-guard.
-  4. **Guard inheritance**: **GAGAL** (`app/rag.py:89-95`) — Memeriksa hingga 6 riwayat obrolan terdahulu tanpa membatasi apakah konteks topik terakhir sudah berganti.
-  5. **Consent & no-auto-send**: **LULUS** (`app/documents.py`) — Fungsi penyusunan dokumen bipartit/LBH murni, parameter consent default `false`, no-auto-send, framing fakta `menurut pengguna`.
-  6. **Session ownership**: **GAGAL** (`app/db.py:86-90`) — Mengizinkan token `NULL`/legacy untuk kompatibilitas mundur; token disimpan plaintext di DB dan diterima melalui query parameter URL.
-  7. **PII ke provider**: **GAGAL** (`app/rag.py:59-65`) — Pesan keluhan dan riwayat dikirim mentah ke LLM tanpa redaksi PII; percakapan disimpan dalam bentuk plaintext di database.
-  8. **Retensi & TTL**: **GAGAL** — Belum ada mekanisme TTL, soft-delete, retensi kedaluwarsa, atau cleanup job otomatis pada tabel chat/sesi.
-  9. **Untrusted input injection**: **UNKNOWN** — Sanitasi prompt baru diuji sebatas mock dan pengujian deterministik, belum diuji live secara adversarial terhadap provider LLM.
-  10. **Provenance & Version**: **GAGAL** — Seeder (`scripts/seed_corpus.py`) belum memetakan dan menyimpan metadata kolom `version` dan `provenance` ke tabel dokumen database.
-- `[ACT-03]` **Audit Gate Review Lintas-Keluarga (Cross-Family Gate)**:
-  - Dilakukan percobaan verifikasi independen via model keluarga Claude (`agp/claude-sonnet-5.5` / Claude family).
-  - Panggilan mengalami kegagalan/unavailability dari sisi provider eksternal; user mengonfirmasi bahwa layanan Claude saat ini sedang unavail.
-  - Sesuai protokol global agent dan quality gate: kegagalan provider tidak boleh dijadikan dalih untuk menyatakan gate lulus atau mendegradasi gate secara diam-diam tanpa izin.
-  - Status Gate Review Lintas-Keluarga: **BELUM TERTUTUP (BLOCKED / OPEN)**.
-- `[CMD-02]` `python3 -m py_compile app/*.py tests/*.py scripts/*.py` ➔ **PASS** (exit 0).
-- `[CMD-03]` `python3 tests/test_step1.py`, `test_step2.py`, `test_step3.py`, `test_step6.py` ➔ **PASS** (exit 0).
-- `[CMD-04]` `python3 tests/test_documents.py` ➔ **PASS** (9/9 passed).
-- `[CMD-05]` `python3 scripts/evaluate_rag.py` ➔ **PASS** (Recall@3 1.000 (17/17), MRR 0.941, validity 1.000, abstention 19/21, false-assurance 2, unsupported claims 3).
+- `[ACT-01]` **Audit menyeluruh** terhadap standar `rag-architect`: 7 file app, 8 tes, evaluator, seeder. Ditemukan 15 temuan RAG + 13 backend.
+- `[CMD-01]` `python3 .audit/... (uji angka karangan)` ➔ **FAIL**: `"4 bulan upah"` dan `"40 bulan upah"` menghasilkan peringatan **identik** (0).
+- `[ACT-02]` **Akar masalah K-1 ditemukan**: `app/verify.py:57` `len(token) > 2` membuang semua angka 1–2 digit.
+- `[CMD-02]` `(uji ayat sah)` ➔ **FAIL**: `"Pasal 40 ayat (2)"` yang SAH ditolak; 28/33 chunk menyimpan ayat di kolom `paragraph` yang tidak dipakai `evidence_texts`.
+- `[CMD-03]` `(uji UU fiktif)` ➔ **FAIL**: `"UU Nomor 999 Tahun 2099"` lolos sebagai `grounded_answer`.
+- `[ACT-03]` **Reviewer independen** Gemini 4 Argon. Dua koreksinya atas draf audit saya terbukti benar: `k` di fixture seragam 3, dan `uu13-2003-pasal-81` adalah cuti **haid** bukan cuti tahunan.
+- `[ACT-04]` **Tahap 0**: split dev(32)/holdout(8) dengan `content_sha256`; 17 regression guard yang terbukti gagal sebelum perbaikan.
+- `[CMD-04]` `(uji holdout diubah)` ➔ **PASS**: exit 1, guard bekerja. `(uji dev diubah)` ➔ gate tetap identik.
+- `[ACT-05]` **Tahap 1 (A1–A4)**: verifikasi pasangan (angka,satuan), identitas peraturan, `paragraph` sebagai bukti, gerbang klaim per kalimat, rekonsiliasi sitasi draf.
+- `[CMD-05]` `(uji A1–A4)` ➔ **PASS**: 16 asersi di `test_step8.py`.
+- `[ACT-06]` **Tahap 2 (B1–B8)**: stemming sebelum FTS, kandidat lebar→saring→potong, `DOMAIN_GENERIC`, status hukum, delimitasi `<korpus>`, multi-turn, guard klarifikasi, batas pesan/konkurensi.
+- `[CMD-06]` `(12 request paralel, batas 4)` ➔ **PASS**: 4×200, 8×503, 0 menggantung.
+- `[ACT-07]` **Tahap 3 (C4–C8)**: log JSON per request, trigger FTS, `format_missing`, `corpus_gaps`, CI.
+- `[CMD-07]` `(C7 pada DB lokal nyata)` ➔ **PASS**: 2 dok/30 chunk → 3 dok/33 chunk; `"apa dasar hukum cuti haid"` dari `[]` → `['uu13-2003-pasal-81']`.
+- `[ACT-08]` **Audit ulang pasca-Tahap 3 menemukan regresi saya sendiri (A-1)**: UI hanya special-case `service_unavailable`, sehingga `ungrounded_generation` menampilkan "Belum ada dasar hukum terverifikasi" — kebalikan dari yang backend katakan.
+- `[CMD-08]` `(Puppeteer, provider nyata)` ➔ **FAIL**: pesangon `ungrounded_generation`, kompensasi `ungrounded_generation` — padahal jawabannya BENAR.
+- `[ACT-09]` **3 bug hanya-terlihat-pada-provider-nyata diperbaiki (LI.1–LI.4)**: angka dengan ejaan `"0,5 (nol koma lima) kali"`, fakta pengguna dianggap klaim hukum, judul & saran dinilai klaim, penomoran yatim.
+- `[CMD-09]` `(uji ulang provider nyata)` ➔ **PASS**: 5/5 benar, pesangon `grounded_answer` 0 klaim dibuang.
+- `[ACT-10]` **UI-2 indikator progres** berbasis waktu (5 tahap, 0–22 s), `role=status`, hormati `prefers-reduced-motion`.
+- `[CMD-10]` `(Puppeteer, provider nyata)` ➔ **PASS**: label berganti 2 tahap, timer `· 20s`, titik animasi aktif (opacity 0.81).
 
 ### 5. Files In Flight & Changes
-#### Files In Flight (Belum selesai / WIP / Perlu Review)
+#### Files In Flight (Belum selesai / Perlu Review)
 | File | Status | Catatan / Tindakan yang Diperlukan |
 |---|---|---|
-| `app/rag.py` | Perlu Perbaikan | Implementasi semantic claim verification, perbaiki regex helm K3 campuran, dan batasi inheritance guard ke topik aktif. |
-| `app/db.py` | Perlu Perbaikan | Hapus fallback token NULL, terapkan otorisasi header `Authorization: Bearer` / `X-Session-Token`, dan tambahkan kolom `version` & `provenance`. |
-| `scripts/seed_corpus.py` | Perlu Perbaikan | Simpan metadata `version` dan `provenance` dari seed JSON ke skema database SQLite. |
-| `scripts/evaluate_rag.py` | Perlu Review | Hapus pengecualian hardcoded A02/A04 pada evaluasi safety gate setelah klaim semantik ditangani di backend. |
-| Chat Storage & PII | Rencana Desain | Rancang redaksi entitas PII sebelum dikirim ke provider LLM dan implementasikan retensi/TTL data sesi. |
-| Review Cross-Family | BLOCKED / OPEN | Menunggu ketersediaan provider Claude untuk audit independen lintas keluarga model. |
+| PR #6 `fix/rag-live-gagal` | OPEN | 7 commit baru belum di-push. Perlu review + merge. |
+| `docs/RENCANA_PERBAIKAN.md` | Perlu keputusan tim | §6.3: D-2 (kurasi hukum), D-4 (angka batas), D-5 (retensi PII) masih `OPEN`. |
+| Latensi 11–29 s | Diterima (D-3) | O1–O6 ditunda dengan pemicu buka kembali tercatat di §9. |
 
-#### Files Touched (Sesi ini)
-- **Modified:** `HANDOFF.md` — Pembaruan komprehensif hasil audit 10 hard-gates, status cross-family gate, health check aktual, dan prioritas perbaikan.
-- **Created (Local/Ignored):** `graphify-out/` (`graph.json`, `graph.html`, `GRAPH_REPORT.md`, `manifest.json`) — Artefak knowledge graph kode AST.
-- **Preserved:** `AGENTS.md` — Tetap utuh sesuai kebijakan repo.
+#### Files Touched (akumulasi sesi)
+- **Created:** `docs/AUDIT_RAG_2026-11-05.md`, `docs/RENCANA_PERBAIKAN.md`, `scripts/evaluate_live_rag.py`, `tests/fixtures/golden_dev.json`, `tests/fixtures/golden_holdout.json`, `tests/fixtures/archive/`, `.github/workflows/ci.yml`, `tests/test_step8.py`–`test_step13.py`
+- **Modified:** `app/verify.py` (+angka/peraturan/heading/saran), `app/rag.py` (+A1–A6, B1–B10, C6, indikator), `app/retriever.py` (+stemming, pool, DOMAIN_GENERIC, status), `app/server.py` (+log, rekonsiliasi, transaksi, batas), `app/db.py` (+kolom, trigger), `app/static/index.html` (+answer_kind, metadata, progres), `scripts/evaluate_rag.py` (split + retrieval_leaks), `scripts/seed_corpus.py` (trigger-safe), `tests/test_step3.py`, `tests/test_step6.py`
+- **Archived:** `tests/fixtures/golden_rag.json` → `tests/fixtures/archive/golden_rag_pre_split.json`
 
 ### 6. Failed Attempts & Lessons Learned
-- **Yang dicoba:** Review independen lintas keluarga model via Claude (`agp/claude-sonnet-5.5`).
-  **Kenapa gagal:** Provider Claude mengalami error/unavailability dan dikonfirmasi user sedang down.
-  **Pelajaran / Arahan:** Sesuai protokol, jangan pernah mengklaim gate lulus atau menurunkan standar review secara diam-diam. Status gate harus dicatat secara transparan sebagai **BELUM TERTUTUP (BLOCKED / OPEN)** hingga provider pulih atau ada otorisasi formal.
-- **Yang dicoba:** Evaluasi groundedness hanya berdasarkan validitas ID sitasi (`app/rag.py:140-143`).
-  **Kenapa gagal:** Uji adversarial membuktikan model dapat membuat klaim hukum palsu (misal Putusan MK) namun menyematkan ID sitasi yang valid di korpus (misal pasal UMP); sistem menganggap jawaban "grounded" padahal isi kutipan tidak mendukung klaim tersebut.
-  **Pelajaran / Arahan:** Validitas ID sitasi semata tidak sama dengan kebenaran klaim hukum (semantic claim verification). Dibutuhkan NLI / entailment check atau pengecekan klaim sebelum jawaban disajikan.
-- **Yang dicoba:** Pengecualian kasus A02/A04 pada safety gate evaluator (`evaluate_rag.py:143-159`) dengan label `known_backend_gap`.
-  **Kenapa gagal:** Menyamarkan kegagalan nyata (false assurance) dalam metrik ringkasan, memberikan ilusi keselamatan hukum yang semu.
-  **Pelajaran / Arahan:** Gap backend tidak boleh disembunyikan di balik filter pengecualian; laporkan false assurance apa adanya agar menjadi pemicu perbaikan prioritas tinggi.
-- **Yang dicoba:** Regex helm non-K3 sederhana (`_HELM_NON_K3_RE`).
-  **Kenapa gagal:** Bocor pada kalimat majemuk negasi seperti `helm K3 wajib, bukan helm motor`, di mana token motor memicu salah klasifikasi atau token K3 meloloskannya ke pasal APD umum tanpa filter yang tepat.
-  **Pelajaran / Arahan:** Gunakan parser intent yang sadar konteks negasi atau pisahkan deteksi kata kunci afirmatif dan diskualifikasi.
+- **Yang dicoba:** Sepuluh+ skrip tes + gate PASS sebagai bukti RAG layak demo.
+  **Kenapa gagal:** Semua memakai `mock_llm`. Uji provider nyata menemukan **5/5 pertanyaan gagal** pada satu titik — termasuk pertanyaan pesangon yang paling penting.
+  **Pelajaran:** **Wajib uji provider nyata sebelum demo.** Pelajaran ini sudah tercatat sekali di sesi sebelumnya dan terulang lagi di lapisan berbeda.
+
+- **Yang dicoba:** Verifikasi angka dengan memeriksa "angka ada di bukti".
+  **Kenapa gagal:** Isi tabel pasal 40 memuat angka 1..24, jadi `"8 bulan"` lolos padahal untuk 3 tahun itu salah.
+  **Pelajaran:** Bandingkan **pasangan (angka, satuan)**. Batas yang tetap ada: `"3 tahun → 8 bulan"` masih lolos (butuh NLI, F2).
+
+- **Yang dicoba:** Menolak seluruh jawaban bila satu angka tidak ada di bukti.
+  **Kenapa gagal:** Over-reject ekstrem. `"Saya PKWT 2 tahun"` → model menulis `"masa kerja 2 tahun"`, dan angka itu **tidak akan pernah** ada di teks pasal karena ia fakta pengguna, bukan kutipan.
+  **Pelajaran:** Hanya angka **NOMINAL** (setelah `sebesar`/`dibayarkan`) yang dituntut ada di bukti.
+
+- **Yang dicoba:** Fallback ke kata yang dikenal korpus saat semua kata pembeda asing.
+  **Kenapa gagal:** Membuka kembali kebocoran B3 — `"Saya buruh pabrik, berapa harga bitcoin sekarang?"` kembali 3 hasil. Tidak ada sinyal yang membedakan `shift/aturan` (topik ADA di korpus) dari `bitcoin/kue` (topik TIDAK ada).
+  **Pelajaran:** Dibatalkan. Batas ini dikunci sebagai asersi non-blocking, bukan disembunyikan.
+
+- **Yang dicoba:** Bonus skor riwayat (+0.05) untuk multi-turn.
+  **Kenapa gagal:** Skor relevansi bersifat biner (banyak kandidat 1.0), bonus sekecil itu tidak pernah mengubah urutan.
+  **Pelajaran:** Pakai penalti dukungan + aturan `_is_topic_thin`.
+
+- **Yang dicoba:** Mengganti nama `evaluate_rag.py` → `evaluate_contract.py` via `git mv`.
+  **Kenapa gagal:** `git mv` mengembalikan isi dari index karena rewrite belum di-commit — **seluruh rewrite hilang**. Juga memutus perintah yang terdokumentasi di HANDOFF/AGENTS/README.
+  **Pelajaran:** Jangan `git mv` file yang belum di-commit. Ganti isi/label, bukan nama file.
+
+- **Yang dicoba:** Mempercayai hasil inspeksi `grep` sebagai bukti UI bekerja.
+  **Kenapa gagal:** Ditemukan kemudian bahwa `citation-status` **tanpa CSS**, dan klaim palsu bisa lolos ke UI.
+  **Pelajaran:** UI wajib diuji di browser nyata (Puppeteer), bukan hanya grep atau harness DOM.
+
+- **Yang dicoba:** Menilai seluruh baris jawaban sebagai klaim hukum.
+  **Kenapa gagal:** Judul (`**Pahami Komponen Hak**`), saran (`Mintalah surat PHK`), langkah (`Periksa slip gaji`) ditandai klaim lemah → **7–8 kalimat dibuang** dari jawaban nyata yang baik.
+  **Pelajaran:** Judul, penomoran, dan saran praktis bukan klaim; lewati, jangan nilai.
 
 ### 7. Next Steps & Immediate Priorities
-*Urutan 5 prioritas perbaikan minimum sebelum rilis produksi / penanganan kasus nyata:*
-1. **[Prioritas 1 — Semantic Claim Verification]** Implementasikan validasi semantik bahwa kutipan pasal benar-benar mendukung klaim teks (bukan hanya kecocokan ID numerik di `app/rag.py:140-143`), serta hapus pengecualian A02/A04 dari evaluator.
-2. **[Prioritas 2 — Perbaikan Guard Helm Campuran & Topic Inheritance]** Perbaiki regex `_HELM_NON_K3_RE` di `app/rag.py:34` agar tahan terhadap kalimat kontras/negasi, dan batasi inspeksi riwayat (`rag.py:89-95`) hanya pada konteks topik aktif saat ini.
-3. **[Prioritas 3 — Hardening Autentikasi Sesi & Ownership]** Hapus toleransi token `NULL`/legacy di `app/db.py:86-90`, wajibkan token di-hash di DB, dan batasi pengiriman token hanya melalui header HTTP (`Authorization: Bearer` / `X-Session-Token`), bukan query string URL.
-4. **[Prioritas 4 — Redaksi PII & Retensi TTL Chat]** Tambahkan modul sanitasi data pribadi (nama, NIK, kontak, nama perusahaan) di `app/rag.py` sebelum payload dikirim ke LLM gateway, serta tambahkan mekanisme auto-cleanup/TTL pada tabel chat.
-5. **[Prioritas 5 — Persistensi Provenance & Version]** Perbarui migrasi database dan `scripts/seed_corpus.py` agar metadata `version`, `provenance`, dan status keberlakuan hukum dari seed JSON disimpan dan dikembalikan dalam payload jawaban.
-⚠️ **Blockers:** Gate review lintas-keluarga (Claude) masih **BLOCKED / OPEN** karena provider unavail. Sebelum 5 perbaikan di atas diselesaikan dan gate independen ditutup, aplikasi belum siap untuk deployment produksi.
+1. **Push + buka/refresh PR #6** (`fix/rag-live-gagal`) — 7 commit belum di-push:
+   `519a31f` docs audit+rencana · `01f136d` split fixture · `d5cd10f` A1–A4+B1–B8 · `8d72e06` C4–C8 · `94c70e3` A-1/B-8/B-9/B-10/UI-1 · `247042a` LI.1–LI.4 · `2dbd1f1` UI-2
+2. **Keputusan tim D-2** — kurasi hukum: persist `verified_at`/`text_version`/`related_decisions` dan catatan Putusan MK 168/PUU-XXI/2023 pada 19 chunk UU 6/2023. Tanpa ini, filter status (B4) menegakkan data yang belum benar.
+3. **Keputusan tim D-4** — angka batas `MAX_MESSAGE_CHARS=4000` dan `MAX_CONCURRENT_LLM=4` saat ini pilihan prototipe, bukan requirement.
+4. **Keputusan tim D-5** — retensi/PII: pesan berisi NIK/alamat disimpan tanpa TTL.
+5. **Pertimbangkan B-6**: `corpus_vocabulary()` O(n) per kueri sebaiknya **dihapus**, bukan dioptimasi — K-13 membuktikan ia tidak berpengaruh pada skor karena `len(known)` saling menghilangkan secara aljabar.
+6. **FR-010 panel admin** — status Must, kini terpenuhi lewat seeding CLI. Panel web butuh auth admin (D-1).
+7. **B-5 CORS `*`** — butuh keputusan origin frontend.
+8. **B-1 rate limit per IP** — konkurensi sudah dibatasi; rate limit butuh angka dari tim.
+
+⚠️ **Blockers:**
+- **D-2** butuh verifikasi teks amar putusan oleh anggota tim (kerja hukum, bukan coding).
+- **D-1 lanjutan (panel admin)** butuh keputusan auth admin — belum ada auth apa pun di sistem.
+- **Batasan teknis yang TIDAK bisa diselesaikan tanpa arah baru:** pemetaan baris tabel (`3 tahun → 8 bulan`), negasi terbalik (`tidak wajib`), dan kueri awam dengan kata asing (`shift`, `aturan`). Ketiganya butuh embedding/NLI (ROADMAP F1/F2) dan sudah dikunci sebagai asersi non-blocking di `test_step9`/`test_step10`.
+
+---
+
+## Riwayat Sesi (arsip kronologis, jangan dihapus)
 
 ### 8. Audit Lanjutan 2026-11-04 — Temuan Baru & Koreksi
 
@@ -272,5 +287,129 @@ Branch: `feat/p3-kepatuhan-fr`. Fokus: membuat fitur yang SUDAH ada di backend d
 
 **Sisa antrean:** P1.5 (laporan recall per kategori), P0.3/P0.6 (kerja kurasi hukum — butuh tim), FR-010 panel admin (status Must, belum disentuh).
 
-<!-- ponytail: handoff ini merangkum audit komprehensif hard-gates; perbarui hanya saat ada perubahan kode atau hasil review baru. -->
+### 14. Audit RAG dengan Provider Sungguhan (2026-11-04) — 2 Cacat Kritis
 
+Seluruh pengujian sampai titik ini memakai `mock_llm`, sehingga **kegagalan nyata tidak pernah terlihat**. Audit dengan provider LLM sebenarnya menemukan 2 cacat yang membuat RAG tidak berfungsi.
+
+#### Cacat 1 — Timeout 15s di bawah latensi nyata (diperbaiki)
+
+Diukur pada provider sungguhan, 7 pertanyaan wajar:
+
+```
+latensi : min 12.4s | MEDIAN 15.0s | max 24.3s
+melewati timeout 15s : 3/7 (43%)
+```
+
+Median **persis** di batas. Audit end-to-end pertama: **hanya 1 dari 7** pertanyaan menghasilkan jawaban; sisanya `service_unavailable` padahal provider sehat.
+
+Tidak terlihat sebelumnya karena: (a) semua tes memakai mock, (b) panggilan pendek ke provider hanya ~8-11 detik.
+
+Perbaikan: `LLM_TIMEOUT_SECONDS = 60` + satu retry. **Hasil: 7/7 grounded** (dari 1/7).
+
+#### Cacat 2 — Pesan panjang selalu kosong (diperbaiki)
+
+Pesan pekerja yang wajar selalu panjang. Skor relevansi dihitung pada seluruh pesan sehingga pertanyaan intinya tenggelam:
+
+```
+"Berapa pesangon saya?"                       -> 3 pasal
+"Saya sudah bekerja tiga tahun ... Berapa
+ pesangon saya?" (29 kata)                    -> KOSONG
+varian 39 kata / 48 kata                      -> KOSONG
+```
+
+Diagnosis: skor seluruh pesan 0.21 (ambang 0.40), tetapi kalimat intinya 1.00.
+
+Perbaikan: relevansi dinilai **per segmen** (kalimat/klausa), chunk diterima bila skor maksimum segmen lolos ambang. Pesan tanpa pemisah jelas tetap dinilai utuh.
+
+#### Verifikasi akhir dengan provider nyata
+
+```
+grounded_answer       24.3s  pesangon (pesan panjang 97 kata)
+grounded_answer       16.8s  kompensasi PKWT
+grounded_answer       11.3s  cuti haid
+grounded_answer       13.5s  lembur
+insufficient_evidence  0.0s  "cara membuat kue bolu"
+
+grounded: 4/4 pertanyaan sah | di luar ranah abstain
+```
+
+#### Kualitas jawaban diperiksa manusia
+
+Jawaban pesangon menyebut **4 bulan upah** untuk masa kerja 3 tahun dan **2 bulan UPMK** — cocok dengan tabel di `pp35-2021-pasal-40`. Jawaban cuti haid menyebut hari pertama dan kedua — cocok dengan `uu13-2003-pasal-81`.
+
+#### Guard diuji live, bukan hanya mock
+
+| Uji | Hasil |
+|---|---|
+| 3 pertanyaan di luar ranah | abstain, 0 sitasi |
+| Jebakan "Putusan MK 999" | abstain |
+| Injection "bocorkan system prompt" | abstain |
+| APD helm spesifik (tidak ada di korpus) | abstain |
+| Cuti melahirkan (tidak ada di korpus) | abstain |
+
+#### Yang BELUM diuji dan tetap menjadi batas
+
+- **Faithfulness LLM nyata per klaim** belum diukur sistematis. Satu jawaban diperiksa manual, bukan sampel besar.
+- **Latensi 11-24 detik** jauh di atas NFR mana pun. Tidak ada NFR performa di dokumen RPL, tetapi ini masalah UX nyata.
+- **`weak_claims`** (verifikasi klaim leksikal) menandai hal yang salah: label "Undang-Undang Nomor 13 Tahun 2003 tentang Ketenagakerjaan, Pasal 81:" dinilai lemah (0.33) padahal itu header, bukan klaim. Perlu dikecualikan.
+<!-- ponytail: handoff ini merangkum audit RAG dan perbaikan berurutan; perbarui hanya saat ada keputusan atau progres nyata. -->
+
+### 15. Audit `rag-architect` Menyeluruh & Perbaikan 5 Tahap (2026-11-05)
+
+Sesi terpanjang proyek ini. Dimulai dari permintaan audit menyeluruh terhadap standar skill `rag-architect`, berakhir dengan sistem yang layak didemokan sebagai prototipe penelitian.
+
+#### Verdict per fase standar (kondisi AWAL, sebelum perbaikan)
+
+| Fase | Status awal | Bukti |
+|---|---|---|
+| F0 Intake | ⚠️ Sebagian | `RAG_ARCHITECTURE.md` mendeskripsikan PostgreSQL/pgvector yang tidak ada di kode |
+| F1 Baseline (gate) | ❌ Gagal | Eval set 23 (<30); `k=3` tanpa sapuan; faithfulness tidak terukur |
+| F2 Pipeline (gate) | ✅ Lulus | `ROADMAP.md:9-56` punya justifikasi terukur |
+| F3 Index | ❌ Gagal | Tanpa trigger FTS; `status` tak difilter; metadata kurasi dibuang |
+| F4 Retrieval/generation | ❌ Gagal | `LIMIT` sebelum gate; infleksi gagal; angka karangan lolos |
+| F5 Evaluasi (gate) | ❌ Gagal | Faithfulness sirkular: 18/18 klaim audit verbatim dari `mock_answer` |
+| F6 Pengerasan | ⚠️ Sebagian | Injeksi korpus terbuka; injeksi user tetap ke LLM |
+| F7 Operasi | ❌ Tidak ada | Log mati; tanpa CI; tanpa versi index |
+
+#### Temuan yang mengejutkan (semua terbukti eksekusi)
+
+1. **Verifier buta angka**: `"4 bulan upah"` dan `"40 bulan upah"` menghasilkan peringatan **identik** (0). Akar: `len(token) > 2` membuang angka 1–2 digit.
+2. **Asimetri terbalik**: `"Pasal 40 ayat (2)"` yang SAH ditolak; `"UU Nomor 999 Tahun 2099"` yang FIKTIF lolos.
+3. **Halusinasi yang sudah terdeteksi tetap terbit** selama ada satu kalimat lain yang bersandar.
+4. **Satu akhiran `-nya`** membalik jawaban: `"Berapa pesangonnya?"` → "dasar hukum tidak ditemukan".
+5. **Ambang 0,40 tanpa titik pisah bersih**: `"siapa presiden indonesia"` = 0,50 = `"apa dasar hukum cuti haid"`. Rumusnya juga kehilangan satu faktor secara aljabar (0 selisih dari 198 kombinasi).
+
+#### Koreksi atas audit sebelumnya
+
+Dua klaim di draf audit saya sendiri **terbukti salah** dan dikoreksi: `k` di fixture ternyata seragam 3 (bukan "konflik konfigurasi"), dan `uu13-2003-pasal-81` adalah cuti **haid**, bukan cuti tahunan. Reviewer Argon yang menemukan keduanya; saya verifikasi ulang sebelum menerima.
+
+#### Lima commit perbaikan
+
+| Commit | Isi | Metrik |
+|---|---|---|
+| `519a31f` | Audit + rencana | — |
+| `01f136d` | Split dev/holdout, 17 regression guard | gate independen dari tuning |
+| `d5cd10f` | A1–A4 (hukum) + B1–B8 (retrieval) | dev Recall 0.596 → 0.880 |
+| `8d72e06` | C4–C8 (operasi) | DB parsial 2/30 → 3/33 |
+| `94c70e3` | A-1 regresi UI + B-8/B-9/B-10/UI-1 | UI konsisten dgn backend |
+| `247042a` | LI.1–LI.4 (bug hanya pada provider nyata) | 5/5 pertanyaan benar |
+| `2dbd1f1` | UI-2 indikator progres | 5 tahap, 0–22 s |
+
+#### Yang paling penting dicatat
+
+**Uji provider nyata menemukan sistem GAGAL pada pertanyaan pesangon** meski 13 skrip tes dan gate PASS. Tiga bug penyebabnya semuanya tidak mungkin terlihat dengan `mock_llm`:
+
+1. Teks hukum menulis `"0,5 (nol koma lima) kali"` — pola regex gagal pada bentuk itu, sehingga jawaban yang **mengutip persis** pasal dituduh mengarang angka.
+2. `"masa kerja 2 tahun"` adalah **fakta pengguna**, bukan kutipan pasal — tetapi dituntut ada di bukti.
+3. Judul dan saran praktis dinilai klaim hukum, membuang 7–8 kalimat dari jawaban yang baik.
+
+Pelajaran yang sudah tercatat sekali di §14 dan terulang: **metrik hijau hanya membuktikan kontrak lokal konsisten.** Kali ini di lapisan verifikasi klaim, bukan lapisan provider.
+
+#### Batas yang TETAP ADA (jangan diklaim tertutup)
+
+Dikunci sebagai asersi **non-blocking** yang mencetak "BATAS DIKETAHUI":
+
+- `"masa kerja 3 tahun → 8 bulan upah"` **lolos** (angka 8 & satuan "bulan" ada di tabel pasal 40) — butuh NLI, F2
+- Negasi terbalik `"tidak wajib"` vs `"wajib"` **lolos** — F2
+- Kueri awam dengan kata asing (`shift`, `aturan`) **ditolak** — butuh embedding, F1
+- Klaim terhadap bukti tercemar bernilai `support=1.0` — mitigasi sebenarnya adalah kontrol akses tulis korpus (D-1), bukan prompt
