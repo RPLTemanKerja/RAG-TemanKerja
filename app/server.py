@@ -6,9 +6,13 @@ path to FastAPI + Uvicorn when OpenAPI specs / async router needed.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import logging
+import os
 import sqlite3
 import threading
+import time
 import sys
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -46,11 +50,66 @@ _MIME = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon"}
 
 
+ACCESS_LOG = logging.getLogger("teman_kerja.access")
+
+
+def configure_logging(level: int = logging.INFO) -> None:
+    """Siapkan handler JSON sederhana (C4). Aman dipanggil berulang."""
+    if ACCESS_LOG.handlers:
+        ACCESS_LOG.setLevel(level)
+        return
+    handler = logging.StreamHandler()
+    handler.setFormatter(logging.Formatter("%(message)s"))
+    ACCESS_LOG.addHandler(handler)
+    ACCESS_LOG.setLevel(level)
+    ACCESS_LOG.propagate = False
+
+
+def corpus_fingerprint(db_path: str) -> str:
+    """Hash isi korpus (C4): menjawab "korpus versi apa yang menjawab ini?".
+
+    Tanpa ini, jawaban lama tidak dapat direproduksi setelah korpus berubah,
+    dan pertanyaan "apakah jawaban ini dibuat sebelum pasal X diperbaiki?"
+    tidak punya jawaban.
+    """
+    try:
+        conn = get_db(db_path)
+    except sqlite3.Error:
+        return "unavailable"
+    try:
+        digest = hashlib.sha256()
+        for row in conn.execute(
+                "SELECT id, article, content FROM legal_chunks ORDER BY id"):
+            digest.update(f"{row[0]}|{row[1]}|{row[2]}".encode("utf-8"))
+        return digest.hexdigest()[:16]
+    except sqlite3.Error:
+        return "unavailable"
+    finally:
+        conn.close()
+
+
 class ApiHandler(BaseHTTPRequestHandler):
     server_version = "TemanKerja/0.1"
 
-    def log_message(self, *args):  # keep test output clean
+    def log_message(self, *args):  # HTTP access log tetap dimatikan
+        # C4: akses HTTP mentah tidak dicatat (berisik, dan path bisa memuat
+        # ID sesi). Yang dicatat adalah SATU baris JSON per request di
+        # `_log_request`, berisi hanya field yang dibutuhkan untuk audit.
         pass
+
+    def _log_request(self, request_id: str, started: float, **fields) -> None:
+        """Catat satu request sebagai JSON terstruktur (C4).
+
+        Tidak pernah memuat isi pesan pengguna maupun isi chunk -- hanya ID,
+        status, dan angka. Ini menjaga agar log tetap dapat dibagikan saat
+        debugging tanpa membocorkan keluhan pribadi.
+        """
+        record = {
+            "request_id": request_id,
+            "elapsed_ms": round((time.perf_counter() - started) * 1000, 1),
+            **fields,
+        }
+        ACCESS_LOG.info(json.dumps(record, ensure_ascii=False))
 
     # -- helpers ---------------------------------------------------------
     def _cors(self):
@@ -163,6 +222,8 @@ class ApiHandler(BaseHTTPRequestHandler):
         return self._send(404, {"error": "not_found"})
 
     def do_POST(self):
+        started = time.perf_counter()
+        request_id = uuid.uuid4().hex[:12]
         path, _ = self._path()
         if path not in ("/api/v1/chat", "/api/v1/documents/draft"):
             return self._send(404, {"error": "not_found"})
@@ -217,6 +278,19 @@ class ApiHandler(BaseHTTPRequestHandler):
                                                response_format=requested_format or "panduan")
             finally:
                 _LLM_SLOTS.release()
+            self._log_request(
+                request_id, started,
+                endpoint="/api/v1/chat",
+                session_id=sid,
+                answer_kind=ans.get("answer_kind"),
+                chunk_ids=[c.get("chunk_id") for c in ans.get("citations") or []],
+                removed_claim_count=len(ans.get("removed_claims") or []),
+                needs_clarification=bool(ans.get("needs_clarification")),
+                response_format=ans.get("response_format"),
+                corpus_fingerprint=corpus_fingerprint(DB_PATH),
+                history_turns=len(history),
+                message_chars=len(message),
+            )
             with conn:
                 conn.execute("INSERT INTO messages"
                              " (id, session_id, role, content, citations, removed_claims)"
@@ -226,7 +300,8 @@ class ApiHandler(BaseHTTPRequestHandler):
                               json.dumps(ans.get("removed_claims") or [], ensure_ascii=False)))
         finally:
             conn.close()
-        return self._send(200, {"session_id": sid, "session_token": session_token, **ans})
+        return self._send(200, {"session_id": sid, "session_token": session_token,
+                                "request_id": request_id, **ans})
 
     def _handle_draft(self, payload: dict):
         """FR-004 / FR-008: susun draf bipartit atau ringkasan LBH.
@@ -257,6 +332,15 @@ class ApiHandler(BaseHTTPRequestHandler):
                 result = {**result,
                           "rejected_citation_ids": rejected,
                           "reconciliation": "sitasi wajib cocok dengan korpus (A4)"}
+            self._log_request(
+                uuid.uuid4().hex[:12], time.perf_counter(),
+                endpoint="/api/v1/documents/draft",
+                kind=kind,
+                legal_status=result.get("legal_status"),
+                legal_basis_count=len(result.get("legal_basis") or []),
+                rejected_citation_ids=rejected,
+                consent=payload.get("consent") is True,
+            )
         else:
             return self._send(400, {"error": "unknown_kind"})
         return self._send(200, {"kind": kind, **result})
@@ -329,26 +413,74 @@ def reconcile_citations(db_path: str, citations: list) -> tuple[list[dict], list
         conn.close()
 
 
+def corpus_gaps(db_path: str) -> dict:
+    """Dokumen/chunk yang ada di seed JSON tetapi TIDAK ada di database (C7).
+
+    Diukur sebelum perbaikan: DB lokal berisi 2 dokumen / 30 chunk, sedangkan
+    seed berisi 3 dokumen / 33 chunk (UU 13/2003 hilang), dan `ensure_corpus`
+    mengembalikan (0, 0) karena hanya memeriksa "kosong atau tidak". Akibatnya
+    pertanyaan sah seperti "apa dasar hukum cuti haid" dijawab "tidak ada dasar
+    hukum" pada DB yang benar-benar dipakai.
+    """
+    import json as _json
+    from scripts.seed_corpus import SEED_DIR
+
+    expected_docs: set[str] = set()
+    expected_chunks: set[str] = set()
+    for path in sorted(SEED_DIR.glob("*.json")):
+        payload = _json.loads(path.read_text(encoding="utf-8"))
+        expected_docs.add(payload["document"]["id"])
+        expected_chunks |= {c["chunk_id"] for c in payload["chunks"]}
+
+    conn = get_db(db_path)
+    try:
+        have_docs = {row[0] for row in conn.execute("SELECT id FROM legal_documents")}
+        have_chunks = {row[0] for row in conn.execute("SELECT id FROM legal_chunks")}
+    except sqlite3.OperationalError:
+        have_docs, have_chunks = set(), set()
+    finally:
+        conn.close()
+    return {
+        "missing_documents": sorted(expected_docs - have_docs),
+        "missing_chunks": sorted(expected_chunks - have_chunks),
+        "expected_documents": len(expected_docs),
+        "expected_chunks": len(expected_chunks),
+        "have_documents": len(have_docs),
+        "have_chunks": len(have_chunks),
+    }
+
+
 def ensure_corpus(db_path: str) -> tuple[int, int]:
-    """Seed korpus hukum bila database masih kosong.
+    """Seed korpus hukum bila database masih kosong ATAU parsial.
 
     Fresh clone tidak menyertakan `data/teman_kerja.db` (gitignored), sehingga
     server tanpa langkah ini akan berjalan dengan korpus kosong dan setiap
     pertanyaan dijawab `insufficient_evidence` — kegagalan yang menyesatkan.
-    Seeding hanya dilakukan bila tabel dokumen kosong; isi yang sudah ada tidak
-    pernah ditimpa agar data hasil kurasi manual tidak hilang diam-diam.
+
+    C7: pemeriksaan "kosong atau tidak" saja tidak cukup. Database yang terisi
+    SEBAGIAN (mis. sisa seed lama tanpa UU 13/2003) lolos pemeriksaan itu dan
+    membuat pertanyaan sah gagal tanpa gejala. Sekarang kesenjangan terhadap
+    seed dideteksi, dan seed dijalankan untuk menutupnya.
+
+    Seeding memakai `INSERT OR REPLACE` per dokumen seed, sehingga isi yang
+    sudah ada untuk dokumen yang sama diganti dengan versi seed. Dokumen
+    tambahan hasil kurasi manual yang TIDAK ada di seed tidak disentuh.
     """
-    conn = get_db(db_path)
-    try:
-        count = conn.execute("SELECT COUNT(*) FROM legal_documents").fetchone()[0]
-    except sqlite3.OperationalError:  # belum pernah diinisialisasi
-        count = 0
-    finally:
-        conn.close()
-    if count:
-        return 0, 0
     from scripts.seed_corpus import seed
 
+    gaps = corpus_gaps(db_path)
+    if not gaps["missing_documents"] and not gaps["missing_chunks"]:
+        return 0, 0
+    if gaps["have_documents"]:
+        # Sebagian sudah terisi: catat agar perilaku ini terlihat, bukan senyap.
+        configure_logging()
+        ACCESS_LOG.warning(json.dumps({
+            "event": "corpus_partial",
+            "missing_documents": gaps["missing_documents"],
+            "missing_chunks_count": len(gaps["missing_chunks"]),
+            "have": f"{gaps['have_documents']}/{gaps['have_chunks']}",
+            "expected": f"{gaps['expected_documents']}/{gaps['expected_chunks']}",
+        }, ensure_ascii=False))
     return seed(db_path)
 
 
@@ -356,6 +488,7 @@ def run_server(host: str = "127.0.0.1", port: int = 8000,
                db_path: str = DEFAULT_DB_PATH) -> None:
     global DB_PATH
     DB_PATH = db_path
+    configure_logging(logging.DEBUG if os.environ.get("TEMAN_KERJA_DEBUG") else logging.INFO)
     init_db(db_path).close()
     docs, chunks = ensure_corpus(db_path)
     if chunks:

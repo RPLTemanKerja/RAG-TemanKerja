@@ -35,6 +35,23 @@ CREATE TABLE IF NOT EXISTS legal_chunks (
 CREATE VIRTUAL TABLE IF NOT EXISTS legal_chunks_fts USING fts5(
     chunk_id UNINDEXED, article, topic, content
 );
+-- C5: FTS dijaga oleh TRIGGER, bukan hanya oleh seeder.
+-- Sebelum ini `legal_chunks_fts` hanya diisi ulang di scripts/seed_corpus.py,
+-- sehingga begitu ada jalur lain yang menulis ke `legal_chunks` (panel admin
+-- FR-010), index akan diam-diam menyimpang: chunk baru tidak pernah ditemukan,
+-- dan chunk yang dihapus tetap "hantu" di hasil pencarian.
+CREATE TRIGGER IF NOT EXISTS legal_chunks_ai AFTER INSERT ON legal_chunks BEGIN
+    INSERT INTO legal_chunks_fts (chunk_id, article, topic, content)
+    VALUES (new.id, new.article, new.topic, new.content);
+END;
+CREATE TRIGGER IF NOT EXISTS legal_chunks_ad AFTER DELETE ON legal_chunks BEGIN
+    DELETE FROM legal_chunks_fts WHERE chunk_id = old.id;
+END;
+CREATE TRIGGER IF NOT EXISTS legal_chunks_au AFTER UPDATE ON legal_chunks BEGIN
+    DELETE FROM legal_chunks_fts WHERE chunk_id = old.id;
+    INSERT INTO legal_chunks_fts (chunk_id, article, topic, content)
+    VALUES (new.id, new.article, new.topic, new.content);
+END;
 CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,

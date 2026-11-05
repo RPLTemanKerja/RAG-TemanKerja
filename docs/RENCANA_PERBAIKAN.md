@@ -12,7 +12,7 @@
 | Tahap 0 (C1–C3) | **`DONE`** — bukti di §10 |
 | Tahap 1 (A1–A4) | **`DONE`** — bukti di §10 |
 | Tahap 2 (B1–B8) | **`DONE`** — bukti di §10 |
-| Tahap 3 (C4–C8) | `TODO` |
+| Tahap 3 (C4–C8) | **`DONE`** — bukti di §10 |
 | D-1 FR-010 | **DIPUTUSKAN** → §6.1 |
 | D-3 Latensi | **DIPUTUSKAN** → §6.2 |
 | Optimasi latensi (streaming, cache, model swap) | **UNDONE / DITUNDA** → §9 |
@@ -789,3 +789,42 @@ dev            : Recall@3 0.880 (22/25) · MRR 0.827
 ```
 
 Perjalanan dev: `0.596 → 0.731 → 0.808 → 0.880`, dengan abstention `21/32 → 27/32 → 29/32 → 31/32 → 32/32`.
+
+### Tahap 3 — `DONE` (2026-11-05)
+
+| Butir | Status | Bukti |
+|---|---|---|
+| **C4** structured logging + versi korpus | ✅ | Satu baris JSON per request: `request_id`, `answer_kind`, `chunk_ids`, `removed_claim_count`, `corpus_fingerprint`, `history_turns`, `elapsed_ms`. `request_id` dikembalikan di respons sehingga pengguna dapat melaporkan satu request tertentu. **Isi pesan tidak pernah dicatat** (dikunci sebagai asersi). |
+| **C5** trigger sinkronisasi FTS5 | ✅ | `legal_chunks_ai/_ad/_au`. INSERT manual → langsung ditemukan; UPDATE → kata lama hilang, kata baru muncul; DELETE → 0 chunk hantu; seed 4× tetap 33/33 dengan 0 duplikat. |
+| **C6** kontrak format FR-009 | ✅ | `format_missing` melaporkan bagian wajib yang tidak ada. Tidak memaksa abstain: memaksa abstain karena format akan menghukum isi yang benar hanya karena penyajiannya berbeda. |
+| **C7** korpus parsial | ✅ | `corpus_gaps()` + `ensure_corpus()` mendeteksi kekurangan terhadap seed. **Diuji pada DB lokal nyata: 2 dok/30 chunk → 3 dok/33 chunk**; `"apa dasar hukum cuti haid"` yang dulu 0 hasil kini menemukan `uu13-2003-pasal-81`. |
+| **C8** CI | ✅ | `.github/workflows/ci.yml`: cek FTS5, `py_compile`, 12 skrip tes, gate holdout. Live eval **tidak** dijalankan di CI (butuh kuota, tidak deterministik). |
+
+**Tes permanen:** `tests/test_step11.py` (15 asersi). **12/12 tes PASS.**
+
+**Satu perubahan yang perlu dicatat pada seeder:** `seed()` dulu melakukan `DELETE FROM legal_chunks_fts` lalu rebuild penuh. Setelah C5 memasang trigger, langkah itu **berbahaya** — ia menghapus index untuk chunk yang tidak di-seed ulang. Diganti menjadi penyisipan hanya untuk chunk yang belum terindeks (jaring pengaman untuk DB lama), karena trigger sudah menjaga sisanya.
+
+**Bukti C7 pada data nyata:**
+
+```
+sebelum : 2 dokumen / 30 chunk   (uu13-2003 hilang)
+sesudah : 3 dokumen / 33 chunk
+"apa dasar hukum cuti haid" : [] -> ['uu13-2003-pasal-81']
+```
+
+Drift ini tercatat di `HANDOFF.md §8 #6` sejak audit sebelumnya dan **tidak pernah terdeteksi** karena `ensure_corpus` hanya memeriksa "kosong atau tidak".
+
+**Status akhir seluruh rencana:**
+
+```
+Tahap 0 (C1-C3)   DONE
+Tahap 1 (A1-A4)   DONE
+Tahap 2 (B1-B8)   DONE
+Tahap 3 (C4-C8)   DONE
+D-1 FR-010        DIPUTUSKAN (seeding CLI; panel web ditunda)
+D-3 latensi       DIPUTUSKAN (terima + indikator progres ditunda)
+O1-O6 optimasi    UNDONE (dengan pemicu buka kembali)
+D-2, D-4, D-5     OPEN (butuh tim)
+```
+
+Regresi akhir: `py_compile` OK · **12/12 tes PASS** · gate holdout PASS (Recall@3 1.000, abstention 8/8, false assurance 0, retrieval bocor 0) · dev Recall@3 0.880, abstention 32/32, false refusal 0.

@@ -551,13 +551,35 @@ def generate_grounded_answer(user_message: str, history: list[dict] = None,
                 "rejected_reason": "seluruh klaim tidak bersandar pada bukti yang disitasi",
                 "removed_claims": removed}
 
+    # C6: tegakkan kontrak format FR-009. Sebelumnya backend melaporkan
+    # `response_format: "panduan"` meski model tidak menulis satu pun bagian
+    # wajibnya -- artinya kontrak yang dilaporkan tidak sesuai isi.
+    effective_format = response_format if response_format in FORMATS else DEFAULT_FORMAT
+    missing_sections = _missing_sections(clean, effective_format)
     result = {"answer_kind": "grounded_answer_partial" if removed else "grounded_answer",
               "assistant_message": clean + clarification,
               "citations": verified, "needs_clarification": needs_clarification,
-              "response_format": response_format if response_format in FORMATS else DEFAULT_FORMAT}
+              "response_format": effective_format}
+    if missing_sections:
+        result["format_missing"] = missing_sections
+        if removed:
+            result["answer_kind"] = "grounded_answer_partial"
     if removed:
         result["removed_claims"] = removed
     return result
+
+
+def _missing_sections(answer_text: str, response_format: str) -> list[str]:
+    """Bagian wajib yang tidak muncul di jawaban (C6).
+
+    Yang dilaporkan adalah FAKTA ketidaksesuaian, bukan penurunan `answer_kind`.
+    Alasannya: memaksa abstain karena format akan menghukum isi yang benar
+    hanya karena penyajiannya berbeda. Pengguna dan auditor perlu tahu
+    ketidaksesuaiannya, dan UI dapat memutuskannya sendiri.
+    """
+    expected = FORMATS.get(response_format, FORMATS[DEFAULT_FORMAT])
+    lowered = (answer_text or "").lower()
+    return [section for section in expected if section.lower() not in lowered]
 
 
 def _drop_unsupported_claims(text: str, evidence_texts: list[str]) -> tuple[str, list[dict]]:

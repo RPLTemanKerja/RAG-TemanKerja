@@ -44,11 +44,17 @@ def seed(db_path: str = DEFAULT_DB_PATH) -> tuple[int, int]:
     conn = init_db(db_path)
     with conn:
         total_chunks = sum(_seed_one(conn, payload) for payload in payloads)
-        # Rebuild FTS from base table so the index can never drift.
-        conn.execute("DELETE FROM legal_chunks_fts")
+        # C5: trigger `legal_chunks_ai`/`_ad`/`_au` kini menjaga FTS secara
+        # otomatis, sehingga rebuild manual di sini TIDAK diperlukan lagi dan
+        # justru berbahaya: `DELETE FROM legal_chunks_fts` akan menghapus index
+        # untuk chunk yang tidak di-seed ulang.
+        # Rebuild dipertahankan hanya sebagai jaring pengaman untuk DB lama yang
+        # dibuat sebelum trigger ada -- dilakukan dengan menyisipkan ulang isi
+        # yang belum terindeks, bukan menghapus semuanya.
         conn.execute(
             "INSERT INTO legal_chunks_fts (chunk_id, article, topic, content)"
             " SELECT id, article, topic, content FROM legal_chunks"
+            " WHERE id NOT IN (SELECT chunk_id FROM legal_chunks_fts)"
         )
     n_docs = conn.execute("SELECT COUNT(*) FROM legal_documents").fetchone()[0]
     n_chunks = conn.execute("SELECT COUNT(*) FROM legal_chunks").fetchone()[0]
