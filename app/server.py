@@ -256,14 +256,10 @@ class ApiHandler(BaseHTTPRequestHandler):
             sid, session_token = create_session(DB_PATH, str(uuid.uuid4()))
         conn = get_db(DB_PATH)
         try:
-            with conn:
-                history = [{"role": r["role"], "content": r["content"]}
-                           for r in conn.execute(
-                               "SELECT role, content FROM messages WHERE session_id = ?"
-                               " ORDER BY created_at, rowid", (sid,))]
-                conn.execute("INSERT INTO messages (id, session_id, role, content)"
-                             " VALUES (?, ?, 'user', ?)",
-                             (str(uuid.uuid4()), sid, message))
+            history = [{"role": r["role"], "content": r["content"]}
+                       for r in conn.execute(
+                           "SELECT role, content FROM messages WHERE session_id = ?"
+                           " ORDER BY created_at, rowid", (sid,))]
             requested_format = payload.get("response_format")
             if requested_format is not None and not isinstance(requested_format, str):
                 return self._send(400, {"error": "response_format_must_be_string"})
@@ -276,6 +272,18 @@ class ApiHandler(BaseHTTPRequestHandler):
             try:
                 ans = generate_grounded_answer(message, history=history, db_path=DB_PATH,
                                                response_format=requested_format or "panduan")
+            except Exception:  # noqa: BLE001 - apa pun yang gagal harus tercatat
+                # B-9: pesan pengguna dan balasannya disimpan dalam SATU transaksi.
+                # Sebelumnya pesan user di-commit lebih dulu, sehingga kegagalan
+                # generation meninggalkan percakapan menggantung: pertanyaan
+                # tersimpan tanpa jawaban, dan giliran berikutnya melihat riwayat
+                # yang tidak pernah dijawab sistem.
+                self._log_request(request_id, started, endpoint="/api/v1/chat",
+                                  session_id=sid, answer_kind="internal_error",
+                                  message_chars=len(message))
+                return self._send(500, {"error": "internal_error",
+                                        "detail": "Permintaan gagal diproses. "
+                                                  "Percakapan Anda tidak tersimpan sebagian."})
             finally:
                 _LLM_SLOTS.release()
             self._log_request(
@@ -291,7 +299,11 @@ class ApiHandler(BaseHTTPRequestHandler):
                 history_turns=len(history),
                 message_chars=len(message),
             )
+            # B-9: pertanyaan dan jawaban ditulis bersama-sama.
             with conn:
+                conn.execute("INSERT INTO messages (id, session_id, role, content)"
+                             " VALUES (?, ?, 'user', ?)",
+                             (str(uuid.uuid4()), sid, message))
                 conn.execute("INSERT INTO messages"
                              " (id, session_id, role, content, citations, removed_claims)"
                              " VALUES (?, ?, 'assistant', ?, ?, ?)",

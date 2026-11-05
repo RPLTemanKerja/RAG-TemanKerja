@@ -7,6 +7,7 @@ HTTP client/OpenAI SDK when a standalone service (retries, timeouts, pooling) is
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 
@@ -30,7 +31,11 @@ _SECTION_LABEL_PREFIX_RE = re.compile(
     r"^\s*(?:Ringkasan Masalah|Dasar Hukum Resmi|Langkah Konkret|Catatan|Sumber)\s*:\s*",
     re.IGNORECASE)
 
-MODEL = "ag/gemini-3.8-flash-high"
+# B-8: model dapat diganti tanpa menyentuh kode.
+# Sebelumnya nilai ini hardcoded sehingga rollback model saat provider bermasalah
+# berarti mengubah source dan deploy ulang. Tidak ada versi provider yang dicatat
+# per jawaban; itu ditangani terpisah di log (C4).
+MODEL = os.environ.get("TEMAN_KERJA_MODEL", "ag/gemini-3.8-flash-high")
 
 # Diukur pada prompt RAG nyata: median 15.0 detik, maksimum 24.3 detik.
 # Nilai lama 15 detik membuat ~43% permintaan gagal. Lihat _call_9router.
@@ -476,8 +481,14 @@ def generate_grounded_answer(user_message: str, history: list[dict] = None,
     if _provider_failed(raw):
         return {"answer_kind": "service_unavailable", "assistant_message": SERVICE_UNAVAILABLE,
                 "citations": [], "needs_clarification": False}
-    m = _CITE_RE.search(raw)
-    cited = [i.strip() for i in (m.group(1) if m else "").replace(";", ",").split(",") if i.strip()]
+    # B-10: gabungkan SELURUH tag sitasi. Sebelumnya `search` hanya mengambil
+    # tag pertama sementara `sub` membuang semuanya, sehingga model yang
+    # mengeluarkan dua tag kehilangan seluruh sitasi tag kedua secara senyap:
+    #   ...[CITED_CHUNKS: pasal-40]\n...[CITED_CHUNKS: pasal-88c]
+    #   -> hanya pasal-40 terbit, pasal-88c hilang tanpa jejak
+    cited = []
+    for group in _CITE_RE.findall(raw):
+        cited.extend(part.strip() for part in group.replace(";", ",").split(",") if part.strip())
     clean = _CITE_RE.sub("", raw).strip()
     cmap = {c["chunk_id"]: c for c in chunks}
     verified = [{"chunk_id": c["chunk_id"], "document_title": c["document_title"],

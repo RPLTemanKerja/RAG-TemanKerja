@@ -828,3 +828,44 @@ D-2, D-4, D-5     OPEN (butuh tim)
 ```
 
 Regresi akhir: `py_compile` OK · **12/12 tes PASS** · gate holdout PASS (Recall@3 1.000, abstention 8/8, false assurance 0, retrieval bocor 0) · dev Recall@3 0.880, abstention 32/32, false refusal 0.
+
+---
+
+## 11. Temuan lanjutan yang ditutup setelah Tahap 3 (2026-11-05)
+
+Setelah empat tahap selesai, audit ulang menemukan **satu regresi yang saya buat sendiri** dan empat temuan backend yang belum tersentuh.
+
+### A-1 — REGRESI: UI menampilkan pesan yang bertentangan
+
+Perbaikan A3 (K-3) memisahkan `ungrounded_generation` dari `insufficient_evidence` di backend. Tetapi UI hanya punya special-case untuk `service_unavailable`, sehingga untuk `ungrounded_generation` ia memanggil `citations()` dengan list kosong yang mencetak:
+
+> "Belum ada dasar hukum terverifikasi. Pertimbangkan rujukan ke LBH."
+
+Pengguna melihat **dua pesan bertentangan**: backend menyatakan "pasal relevan sudah ditemukan", UI menyatakan "dasar hukum tidak ada". Itu persis kesalahan informasi hukum yang K-3 perbaiki — setengahnya tertinggal di UI.
+
+**Perbaikan:** `renderAssistant` kini menangani kelima `answer_kind` dengan pesan berbeda. `grounded_answer_partial` menyebut jumlah pernyataan yang dibuang.
+
+**Diuji di browser nyata** (Puppeteer, bukan hanya grep): klaim palsu tidak terbit, pemberitahuan benar, `citation-status` memakai CSS amber (`rgb(180,83,9)`), badge kontras baik.
+
+### Temuan backend yang ikut ditutup
+
+| # | Temuan | Perbaikan |
+|---|---|---|
+| **B-8** | `MODEL` hardcoded | `TEMAN_KERJA_MODEL` env var; default tidak berubah |
+| **B-9** | Pesan user di-commit sebelum generation → percakapan menggantung | Satu transaksi untuk pertanyaan+jawaban; kegagalan → `500` + tidak ada baris tersimpan |
+| **B-10** | Dua tag `[CITED_CHUNKS]` → tag kedua hilang senyap | `findall` menggabungkan seluruh tag |
+| **UI-1** | `status_warning`, `removed_claims`, `format_missing` tidak tampil | Ditampilkan; katalog menandai regulasi non-berlaku |
+
+**Tes permanen:** `tests/test_step12.py`. **13/13 tes PASS.**
+
+### Masih terbuka (bukan karena terlewat)
+
+| # | Hal | Alasan |
+|---|---|---|
+| B-5 | CORS `*` | butuh keputusan origin frontend |
+| B-1 | Rate limit per IP | butuh keputusan angka (D-4); konkurensi sudah dibatasi |
+| B-6 | `corpus_vocabulary` O(n) per kueri | **sebaiknya dihapus**, bukan dioptimasi: K-13 membuktikan ia tidak berpengaruh pada skor setelah `len(known)` saling menghilangkan |
+| B-3 | Versi korpus di `citations[]` | sudah ada di log (C4); menambahkannya ke sitasi perlu keputusan kontrak API |
+| UI-2 | Indikator progres | ditunda bersama D-3 (§9) |
+| FR-010 | Panel admin web | butuh auth admin (D-1) |
+| D-2/D-4/D-5 | kurasi hukum, angka batas, retensi PII | keputusan tim |
