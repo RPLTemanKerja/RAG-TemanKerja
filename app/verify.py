@@ -50,8 +50,16 @@ _PARAGRAPH_REF_RE = re.compile(r"\bAyat\s*\(?(\d+)\)?", re.IGNORECASE)
 #   klaim : "masa kerja 3 tahun sebesar 8 bulan upah"
 #   -> angka 8 DAN satuan "bulan" keduanya ada di bukti, jadi LOLOS.
 #   Menutup ini memerlukan ekstraksi tabel terstruktur atau NLI (ROADMAP F2).
+# Teks hukum Indonesia menulis angka DENGAN EJAAN dalam kurung:
+#   "sebesar 0,5 (nol koma lima) kali ketentuan Pasal 40 ayat (2)"
+#   "paling lama 6 (enam) bulan"
+# Pola lama (`\d+\s*satuan`) gagal pada SEMUA bentuk itu, sehingga jawaban yang
+# MENGUTIP PERSIS teks pasal justru ditolak sebagai "angka tidak ada di bukti".
+# Terukur pada provider nyata: pertanyaan pesangon ditolak karena "0.5 kali".
 _NUM_UNIT_RE = re.compile(
-    r"\b(\d+(?:[.,]\d+)?)\s*(bulan|tahun|hari|jam|kali|persen|%|rupiah|orang)\b",
+    r"\b(\d+(?:[.,]\d+)?)"
+    r"(?:\s*\([^)]{1,30}\))?"      # ejaan dalam kurung: (nol koma lima), (enam)
+    r"\s*(bulan|tahun|hari|jam|kali|persen|%|rupiah|orang)\b",
     re.IGNORECASE)
 _UNIT_CANON = {"%": "persen"}
 # "Nomor 21 Tahun 2017" adalah IDENTITAS PERATURAN, bukan durasi 21 tahun.
@@ -107,6 +115,71 @@ def _content_words(text: str) -> set[str]:
             if token not in _GENERIC and len(token) > 2}
 
 
+# Judul/heading bukan klaim: tidak menyatakan fakta hukum apa pun.
+#   "### Ringkasan Masalah"
+#   "**Pahami Komponen Hak yang Menjadi Dasar Pembayaran:**"
+#   "1. **Undang-Undang Nomor 6 Tahun 2023 Pasal 156**:"
+# Sebelumnya semuanya dinilai sebagai klaim dan ditandai lemah, sehingga
+# jawaban nyata dari provider kehilangan 7-8 kalimat hanya karena formatnya.
+_HEADING_ONLY_RE = re.compile(
+    r"^\s*(?:#{1,6}\s*)?(?:\*\*|__)?[^*_:]{1,80}(?:\*\*|__)?\s*:?\s*$")
+
+# Kalimat SARAN PRAKTIS / LANGKAH bukan klaim hukum: ia tidak menyatakan apa
+# yang diatur, melainkan apa yang sebaiknya dilakukan pengguna. Menilai
+# dukungannya terhadap teks pasal tidak bermakna.
+_ADVICE_RE = re.compile(
+    r"^\s*(?:[-*•]\s*)?(?:"
+    r"mintalah?|minta|cek|cek\s|periksa|pastikan|hubungi|laporkan|"
+    r"konsultasikan|ajukan|catat|simpan|siapkan|dokumentasikan|tanyakan|"
+    r"pertimbangkan|gunakan|ambil|bawa|"
+    # kata kerja langkah yang lazim di bagian "Langkah Konkret"
+    r"identifikasi|kumpulkan|lakukan|susun|hitung|bandingkan|negosiasikan|"
+    r"komunikasikan|tindak\s*lanjuti|urus|datangi|sampaikan|tetapkan|"
+    # penanda daftar langkah
+    r"langkah\s+\d|tahap\s+\d"
+    r")\b",
+    re.IGNORECASE)
+# Frasa yang menandai bagian saran meski di awal kalimatnya ada kata lain.
+_ADVICE_PHRASE_RE = re.compile(
+    r"\b(?:sebaiknya|disarankan|alangkah|hendaknya|agar\s+lebih|"
+    r"langkah\s+konkret|langkah\s+berikut|saran\s+praktis)\b",
+    re.IGNORECASE)
+
+
+_INLINE_HEADING_RE = re.compile(
+    r"^\s*(?:\*\*|__)([^*_]{1,80}?)(?:\*\*|__)\s*:\s*")
+
+
+def _is_advice(sentence: str) -> bool:
+    """True bila kalimat ini saran/langkah, bukan pernyataan hukum.
+
+    Judul sebaris ("**Klarifikasi Alasan PHK:** Minta surat resmi ...") harus
+    dilepas dulu; tanpa itu pola saran yang berjangkar di awal kalimat tidak
+    pernah cocok, dan saran tetap dinilai sebagai klaim hukum.
+    """
+    body = _INLINE_HEADING_RE.sub("", sentence).strip()
+    return bool(_ADVICE_RE.match(body) or _ADVICE_RE.match(sentence)
+                or _ADVICE_PHRASE_RE.search(sentence))
+
+
+def _is_heading_only(text: str) -> bool:
+    """True bila baris ini hanya judul/bagian, bukan pernyataan."""
+    stripped = text.strip()
+    if not stripped:
+        return True
+    if stripped.startswith("#"):
+        return True
+    # Baris yang seluruhnya dibungkus **bold** dan diakhiri ":" adalah judul.
+    if re.fullmatch(r"\*\*[^*]+\*\*:?", stripped):
+        return True
+    if re.fullmatch(r"__[^_]+__:?", stripped):
+        return True
+    # Judul bernomor: "1. **Undang-Undang ...**:"
+    if re.match(r"^\d+[.)]\s*\*\*", stripped) and stripped.endswith((":", "：", "**")):
+        return True
+    return False
+
+
 def extract_claims(answer_text: str) -> list[str]:
     """Pecah jawaban menjadi klaim per kalimat.
 
@@ -114,18 +187,30 @@ def extract_claims(answer_text: str) -> list[str]:
     "Ringkasan Masalah: Pasal 156 mengatur pesangon." tetap memuat klaim yang
     harus diverifikasi. Sebelumnya seluruh baris dibuang sehingga klaim tidak
     pernah diperiksa sama sekali.
+
+    Judul dan saran praktis DILEWATI: keduanya bukan pernyataan hukum, sehingga
+    menilai dukungannya terhadap teks pasal tidak bermakna. Tanpa ini, jawaban
+    nyata dari provider kehilangan sebagian besar isinya hanya karena format.
     """
     claims = []
     for line in answer_text.splitlines():
+        if _is_heading_only(line):
+            continue
         stripped = _SECTION_LABEL_RE.sub("", line).strip()
         if not stripped:
             continue
-        # Buang penanda daftar ("1. ", "- ", "• ").
         stripped = re.sub(r"^\s*(?:\d+[.)]|[-•*])\s*", "", stripped)
+        if _is_heading_only(stripped):
+            continue
         for sentence in re.split(r"(?<=[.!?])\s+", stripped):
             sentence = sentence.strip()
-            if sentence:
-                claims.append(sentence)
+            if not sentence:
+                continue
+            if _is_heading_only(sentence):
+                continue
+            if _is_advice(sentence):
+                continue
+            claims.append(sentence)
     return claims
 
 
@@ -257,6 +342,40 @@ def extract_regulation_ids(text: str) -> set[tuple[str, str, str]]:
         if canon:
             ids.add((canon, number, year))
     return ids
+
+
+# Angka yang muncul setelah penanda NOMINAL adalah klaim tentang besaran hukum
+# dan wajib ada di bukti. Angka lain (masa kerja pengguna, "2 tahun") adalah
+# FAKTA PENGGGUNA yang boleh dihitung ulang oleh model dari rumus pasal, sehingga
+# tidak akan pernah ada di teks chunk dan tidak boleh dianggap karangan.
+_NOMINAL_MARKER_RE = re.compile(
+    r"\b(?:sebesar|senilai|sejumlah|berjumlah|mendapat|menerima|dibayarkan|"
+    r"diberikan|berhak atas)\s+(?:Rp\.?\s*)?$",
+    re.IGNORECASE)
+
+
+def unsupported_nominal_numbers(answer_text: str, evidence_texts: list[str]) -> list[dict]:
+    """Angka bersatuan yang muncul sebagai NOMINAL dan tidak ada di bukti.
+
+    Ini versi sempit dari `unsupported_numbers`, dipakai pada jawaban LLM nyata.
+    Alasannya terukur: untuk "Saya PKWT 2 tahun, apa hak kompensasi saya?", model
+    menulis "masa kerja 2 tahun ... sebesar 2 bulan upah". Angka "2 tahun" adalah
+    fakta pengguna, bukan kutipan pasal. Menolak seluruh jawaban karena itu
+    membuang penjelasan yang benar.
+    """
+    evidence_pairs: set[tuple[str, str]] = set()
+    for text in evidence_texts:
+        evidence_pairs |= extract_number_units(text)
+    offenders = []
+    for match in _NUM_UNIT_RE.finditer(answer_text):
+        prefix = answer_text[max(0, match.start() - 24):match.start()]
+        if not _NOMINAL_MARKER_RE.search(prefix):
+            continue
+        number = match.group(1).replace(",", ".")
+        unit = _UNIT_CANON.get(match.group(2).lower(), match.group(2).lower())
+        if (number, unit) not in evidence_pairs:
+            offenders.append({"value": f"{number} {unit}", "kind": "angka nominal"})
+    return sorted(offenders, key=lambda item: item["value"])
 
 
 def unsupported_numbers(answer_text: str, evidence_texts: list[str]) -> list[dict]:

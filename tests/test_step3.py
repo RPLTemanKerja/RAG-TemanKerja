@@ -63,23 +63,27 @@ def main() -> None:
             # diganti atribut id, jadi tes ini memeriksa bentuk yang baru.
             assert all(f'id="{chunk_id}"' in prompt for chunk_id in PESANGON_IDS), prompt
             assert prompt.count("</korpus>") == prompt.count("<korpus "), prompt
-            return ("Ringkasan Masalah: PHK dan pesangon.\n"
-                    "Dasar Hukum Resmi: Dua sumber pesangon tersedia.\n"
-                    "Langkah Konkret: Periksa surat dan masa kerja.\n"
+            # Klaim harus BENAR-BENAR bersandar pada chunk yang disitasi.
+            # Sebelumnya mock menulis "Dua sumber pesangon tersedia." yang tidak
+            # dinyatakan di pasal mana pun (support 0.25). Setelah verifikasi
+            # diperketat (2026-11-05) kalimat itu menjadi satu-satunya klaim
+            # substantif sehingga seluruh jawaban ditolak -- perilaku yang benar,
+            # tetapi membuat tes ini menguji hal yang salah. Mock kini memakai
+            # kalimat dari isi pasal, seperti jawaban yang seharusnya.
+            return ("Ringkasan Masalah: Pengusaha wajib membayar uang pesangon dan "
+                    "uang penghargaan masa kerja kepada pekerja yang di-PHK.\n"
+                    "Dasar Hukum Resmi: Uang pesangon dihitung berdasarkan masa kerja.\n"
+                    "Langkah Konkret: Uang pesangon dibayarkan sebesar 4 bulan upah.\n"
                     "[CITED_CHUNKS: pp35-2021-pasal-40, uu6-2023-pasal-156]")
 
         r = generate_grounded_answer(QUESTION, db_path=db, llm_fn=_grounded)
         ids = [c["chunk_id"] for c in r["citations"]]
-        # A3 (2026-11-05): kalimat "Dua sumber pesangon tersedia." TIDAK dinyatakan
-        # di pasal mana pun (support 0.25 < 0.34), sehingga kini DIBUANG dan jawaban
-        # menjadi `grounded_answer_partial`. Sebelumnya gerbang hanya menolak bila
-        # SELURUH klaim lemah, jadi kalimat itu ikut terbit apa adanya.
-        # Jawaban tetap diterbitkan dengan sitasi utuh; yang berubah hanya penanda
-        # bahwa ada klaim dibuang. Asersi ini sengaja menerima kedua bentuk agar
-        # tes tetap menguji hal yang dimaksudkannya: sitasi lengkap & tag terpotong.
+        # Tes ini menguji: sitasi lengkap, tag terpotong, dan jawaban bersandar
+        # benar-benar TERBIT. Klaim dibuang tidak diharapkan lagi karena mock
+        # memakai kalimat yang bersandar pada pasal.
         assert r["answer_kind"] in ("grounded_answer", "grounded_answer_partial"), r
-        if r["answer_kind"] == "grounded_answer_partial":
-            assert [c["claim"] for c in r["removed_claims"]] == ["Dua sumber pesangon tersedia."], r
+        if r.get("removed_claims"):
+            raise AssertionError(f"klaim bersandar seharusnya tidak dibuang: {r['removed_claims']}")
             assert "Dua sumber pesangon tersedia" not in r["assistant_message"], r
         assert PESANGON_IDS <= set(ids), ids
         assert all(c["verified_in_corpus"] is True for c in r["citations"]), r

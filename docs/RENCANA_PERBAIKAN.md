@@ -869,3 +869,54 @@ Pengguna melihat **dua pesan bertentangan**: backend menyatakan "pasal relevan s
 | UI-2 | Indikator progres | ditunda bersama D-3 (§9) |
 | FR-010 | Panel admin web | butuh auth admin (D-1) |
 | D-2/D-4/D-5 | kurasi hukum, angka batas, retensi PII | keputusan tim |
+
+---
+
+## 12. Uji end-to-end dengan provider NYATA (2026-11-05)
+
+Seluruh pengujian sampai titik ini memakai `mock_llm`. Uji dengan provider sungguhan (`nine-api`, `ag/gemini-3.8-flash-high`) menemukan **tiga bug yang tidak mungkin terlihat pada mock** — ketiganya membuat pertanyaan paling penting, **pesangon**, ditolak meski jawabannya benar.
+
+### LI.1 — Angka dengan ejaan tidak terbaca
+
+Teks hukum Indonesia menulis angka **dengan ejaan dalam kurung**:
+
+```
+"sebesar 0,5 (nol koma lima) kali ketentuan Pasal 40 ayat (2)"
+"paling lama 6 (enam) bulan"
+```
+
+Pola lama (`\d+\s*satuan`) gagal pada **semua** bentuk itu. Akibatnya jawaban yang **mengutip persis** teks pasal ditolak sebagai "angka tidak ada di bukti". Ditemukan karena `"0.5 kali"` dan `"1 kali"` muncul sebagai pelanggaran padahal keduanya ada di pasal 43.
+
+### LI.2 — Fakta pengguna diperlakukan sebagai klaim hukum
+
+Untuk `"Saya PKWT 2 tahun, apa hak kompensasi saya?"`, model menulis *"masa kerja 2 tahun → 2 bulan upah"*. Angka **2 tahun** adalah fakta pengguna yang dihitung dengan rumus benar dari pasal 15 — ia **tidak akan pernah** ada di teks chunk. Gerbang angka menolak seluruh jawaban karenanya.
+
+Perbaikan: hanya angka **NOMINAL** (setelah `sebesar`/`dibayarkan`/`berhak atas`/dst.) yang dituntut ada di bukti. Fakta pengguna tidak.
+
+### LI.3 — Judul dan saran dinilai sebagai klaim hukum
+
+`**Pahami Komponen Hak...**` (judul), `Mintalah surat keterangan PHK` (saran), `Periksa slip gaji` (langkah) semuanya dinilai sebagai klaim dan ditandai lemah — **7–8 kalimat dibuang** dari jawaban nyata yang sebenarnya baik.
+
+Perbaikan: `extract_claims` melewati judul (heading, bold-only, judul bernomor) dan saran praktis (kata kerja langkah + frasa "sebaiknya"/"langkah konkret").
+
+### LI.4 — Penomoran yatim
+
+Saat isi butir dibuang, penandanya (`1.`) tertinggal sehingga UI menampilkan `2. 3. 4.` kosong. Penanda daftar kini ikut terbuang bersama kalimatnya.
+
+### Hasil setelah perbaikan
+
+```
+[pesangon    ] 24.2s  grounded_answer          cites=3  dibuang=0
+[kompensasi  ] 29.3s  grounded_answer_partial  cites=3  dibuang=1
+[UMP         ] 13.1s  grounded_answer          cites=1  dibuang=0
+[cuti haid   ] 13.5s  grounded_answer_partial  cites=1  dibuang=1
+[luar ranah  ]  0.0s  insufficient_evidence    cites=0  dibuang=0
+```
+
+Sebelum perbaikan: **pesangon → `ungrounded_generation`, kompensasi → `ungrounded_generation`**.
+
+**Terverifikasi di browser nyata** (Puppeteer): jawaban pesangon terbit sebagai `grounded_answer` dengan 3 sitasi, 0 klaim dibuang, 0 penomoran yatim.
+
+**Tes permanen:** LI.1–LI.4 di `tests/test_step12.py`. **13/13 tes PASS**, gate holdout tidak berubah.
+
+**Pelajaran:** mock hanya membuktikan kontrak internal. Tiga bug di atas semuanya lolos dari 13 skrip tes dan gate — dan semuanya menghadang pertanyaan hukum yang paling sering ditanyakan pekerja. Uji provider nyata sebelum demo **bukan** formalitas.

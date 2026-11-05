@@ -195,15 +195,77 @@ def b10_multi_tag(db: str) -> None:
     print(f"B-10.1) dua tag sitasi -> keduanya terbit {cited}")
 
 
+def li_verifikasi_nyata() -> None:
+    """Temuan dari uji end-to-end dengan provider NYATA (bukan mock).
+
+    Tiga bug ini hanya muncul pada jawaban LLM sungguhan, dan semuanya membuat
+    pertanyaan yang paling penting -- pesangon -- DITOLAK meski jawabannya benar.
+    """
+    from app.verify import (extract_claims, extract_number_units,
+                            unsupported_nominal_numbers)
+
+    # LI.1: teks hukum Indonesia menulis angka dengan ejaan dalam kurung.
+    # Pola lama gagal pada SEMUA bentuk ini, sehingga kutipan yang PERSIS
+    # mengikuti pasal justru ditolak sebagai "angka tidak ada di bukti".
+    cases = {
+        "sebesar 0,5 (nol koma lima) kali ketentuan Pasal 40": ("0.5", "kali"),
+        "sebesar 1 (satu) kali ketentuan Pasal 40": ("1", "kali"),
+        "paling lama 6 (enam) bulan": ("6", "bulan"),
+        "sebesar 4 bulan Upah": ("4", "bulan"),
+    }
+    for text, expected in cases.items():
+        assert expected in extract_number_units(text), \
+            f"LI.1: {text!r} -> {extract_number_units(text)}"
+    assert extract_number_units("Putusan MK Nomor 21 Tahun 2017") == set(), \
+        "LI.1: nomor peraturan kembali dibaca sebagai durasi"
+    print("LI.1) angka dengan ejaan '(nol koma lima)' / '(enam)' terbaca benar")
+
+    # LI.2: fakta pengguna bukan klaim hukum. "masa kerja 2 tahun" tidak akan
+    # pernah ada di teks pasal, dan menolak jawaban karenanya adalah over-reject.
+    evidence = ["Uang pesangon 3 tahun sampai kurang dari 4 tahun sebesar 4 bulan Upah."]
+    assert unsupported_nominal_numbers("Masa kerja Anda 2 tahun.", evidence) == []
+    assert unsupported_nominal_numbers("Uang pesangon sebesar 4 bulan upah.", evidence) == []
+    bad = unsupported_nominal_numbers("Uang pesangon sebesar 40 bulan upah.", evidence)
+    assert [item["value"] for item in bad] == ["40 bulan"]
+    print("LI.2) angka NOMINAL diperiksa; fakta pengguna ('masa kerja 2 tahun') tidak")
+
+    # LI.3: judul dan saran praktis bukan klaim hukum.
+    answer = (
+        "### Ringkasan Masalah\n"
+        "**Pahami Komponen Hak yang Menjadi Dasar Pembayaran:**\n"
+        "1. **Undang-Undang Nomor 6 Tahun 2023 Pasal 156**: Wajib membayar uang pesangon.\n"
+        "Mintalah surat keterangan PHK resmi dari perusahaan.\n"
+        "Periksa slip gaji terakhir untuk memastikan besaran upah.\n"
+        "Uang pesangon wajib dibayar oleh pengusaha.\n"
+    )
+    claims = extract_claims(answer)
+    assert not any(c.startswith("**Pahami") for c in claims), claims
+    assert not any("Mintalah" in c for c in claims), claims
+    assert not any("Periksa slip" in c for c in claims), claims
+    assert any("uang pesangon" in c.lower() for c in claims), claims
+    print("LI.3) judul, penomoran, dan saran praktis tidak dinilai sebagai klaim hukum")
+
+    # LI.4: penanda daftar tidak boleh tertinggal saat isinya dibuang.
+    from app.rag import _drop_unsupported_claims
+    text = ("1. Kue cokelat dipanggang tiga puluh menit.\n"
+            "2. Uang pesangon wajib dibayar oleh pengusaha.\n")
+    kept, removed = _drop_unsupported_claims(text, evidence)
+    assert len(removed) == 1, removed
+    assert "1." not in kept, f"LI.4: penomoran yatim tertinggal: {kept!r}"
+    assert kept.strip().startswith("2."), kept
+    print("LI.4) penanda daftar ikut terbuang bersama kalimatnya (tidak ada '1.' yatim)")
+
+
 def main() -> None:
     a1_ui_answer_kinds()
     b8_model_env()
+    li_verifikasi_nyata()
     with TemporaryDirectory() as tmp:
         db = str(Path(tmp) / "step12.db")
         seed(db)
         b10_multi_tag(db)
         b9_atomic_transaction(db)
-    print("STEP 12 (A-1, B-8, B-9, B-10, UI-1) VERIFICATION: PASS")
+    print("STEP 12 (A-1, B-8, B-9, B-10, UI-1, LI) VERIFICATION: PASS")
 
 
 if __name__ == "__main__":

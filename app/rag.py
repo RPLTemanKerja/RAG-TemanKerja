@@ -17,9 +17,10 @@ from app.retriever import sanitize as _sanitize_query
 from app.verify import (MIN_CLAIM_WORDS as _MIN_CLAIM_WORDS)
 from app.verify import (_content_words as _claim_content_words)
 from app.verify import (claim_support as _claim_support)
+from app.verify import (extract_claims as _extract_claims)
 from app.verify import (substantive_claims, unsupported_article_references,
-                        unsupported_claims, unsupported_numbers,
-                        unsupported_regulations)
+                        unsupported_claims, unsupported_nominal_numbers,
+                        unsupported_numbers, unsupported_regulations)
 
 # Ambang dukungan klaim, sama dengan default `unsupported_claims` di verify.py.
 # Sengaja rendah: penilai leksikal tidak cukup kuat untuk memutuskan dukungan
@@ -531,23 +532,47 @@ def generate_grounded_answer(user_message: str, history: list[dict] = None,
                 "needs_clarification": needs_clarification,
                 "rejected_reason": f"referensi tidak ada di bukti: {', '.join(fake_refs)}"}
 
-    # A1: angka bersatuan dan identitas peraturan wajib punya pasangan di bukti.
-    # Sebelum ini, "40 bulan upah" dan "UU Nomor 999 Tahun 2099" terbit sebagai
-    # grounded_answer tanpa satu pun peringatan.
-    bad_numbers = unsupported_numbers(clean, evidence_texts)
+    # A1a: identitas peraturan yang tidak ada di bukti menolak SELURUH jawaban.
+    # Peraturan fiktif tidak bisa "sebagian benar": menyebut UU yang tidak ada
+    # dalam satu kalimat membuat seluruh dasar hukum jawaban tidak dapat dipercaya.
     bad_regs = unsupported_regulations(clean, evidence_texts, verified)
-    if bad_numbers or bad_regs:
-        offenders = [item["value"] for item in bad_numbers + bad_regs]
+    if bad_regs:
         return {"answer_kind": "ungrounded_generation",
                 "assistant_message": UNGROUNDED + clarification,
                 "citations": [],
                 "needs_clarification": needs_clarification,
-                "rejected_reason": f"angka/peraturan tidak ada di bukti: {', '.join(offenders)}"}
+                "rejected_reason": "peraturan tidak ada di bukti: "
+                                   + ", ".join(item["value"] for item in bad_regs)}
 
-    # A3: buang klaim yang gagal, jangan buang seluruh jawaban.
-    # Gerbang lama (`len(unsupported) >= len(claims)`) meloloskan halusinasi yang
-    # SUDAH terdeteksi selama ada satu kalimat lain yang didukung.
+    # A1b + A3: buang PER KALIMAT, bukan menolak seluruh jawaban.
+    #
+    # Sebelumnya angka yang tidak ada di bukti langsung menolak semuanya. Itu
+    # over-reject pada kasus nyata: untuk "Saya PKWT 2 tahun, apa hak kompensasi
+    # saya?", LLM menulis "masa kerja 2 tahun -> 2 bulan upah". Angka itu adalah
+    # FAKTA PENGGUNA yang dihitung dengan rumus yang benar dari pasal 15, bukan
+    # kutipan pasal -- sehingga tidak akan pernah ada di teks chunk. Menolak
+    # seluruh jawaban karenanya membuang penjelasan yang justru tepat.
+    #
+    # Yang TIDAK boleh: kalimat yang mengklaim angka hukum salah ("40 bulan upah"
+    # untuk masa kerja 3 tahun). Itu tetap dibuang, dan kalimatnya menghilang.
     clean, removed = _drop_unsupported_claims(clean, evidence_texts)
+    # Yang diperiksa hanya angka NOMINAL (setelah "sebesar"/"dibayarkan"/dst).
+    # Fakta pengguna ("masa kerja 2 tahun") tidak dituntut ada di teks pasal.
+    bad_numbers = unsupported_nominal_numbers(clean, evidence_texts)
+    if bad_numbers:
+        clean, removed_numbers = _drop_number_claims(clean, evidence_texts)
+        removed = removed + removed_numbers
+        bad_numbers = unsupported_nominal_numbers(clean, evidence_texts)
+    if bad_numbers:
+        # Masih ada setelah pembuangan: angka itu tersebar di banyak kalimat yang
+        # tidak dapat dipisahkan. Tolak, karena nominal hukum yang salah lebih
+        # berbahaya daripada tidak menjawab.
+        return {"answer_kind": "ungrounded_generation",
+                "assistant_message": UNGROUNDED + clarification,
+                "citations": [],
+                "needs_clarification": needs_clarification,
+                "rejected_reason": "angka tidak ada di bukti: "
+                                   + ", ".join(item["value"] for item in bad_numbers)}
     claims = substantive_claims(clean)
     # Tolak HANYA bila ada kalimat yang benar-benar dibuang DAN tidak ada klaim
     # tersisa. Jawaban yang sejak awal hanya berisi kalimat pendek tanpa klaim
@@ -580,6 +605,52 @@ def generate_grounded_answer(user_message: str, history: list[dict] = None,
     return result
 
 
+def _drop_number_claims(text: str, evidence_texts: list[str]) -> tuple[str, list[dict]]:
+    """Buang kalimat yang memuat angka bersatuan yang tidak ada di bukti.
+
+    Hanya kalimat yang BENAR-BENAR memuat angka bermasalah yang dibuang;
+    kalimat lain dipertahankan. Dipakai sebelum memutuskan menolak seluruh
+    jawaban, sehingga satu angka yang tidak dapat dipastikan tidak membuang
+    penjelasan yang sudah benar.
+    """
+    kept_lines: list[str] = []
+    removed: list[dict] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            kept_lines.append(line)
+            continue
+        label = ""
+        body = stripped
+        match = _SECTION_LABEL_PREFIX_RE.match(stripped)
+        if match:
+            label = match.group(0)
+            body = stripped[match.end():].strip()
+        if not body:
+            kept_lines.append(line)
+            continue
+        survivors: list[str] = []
+        for sentence in re.split(r"(?<=[.!?])\s+", body):
+            sentence = sentence.strip()
+            if not sentence:
+                continue
+            offenders = unsupported_nominal_numbers(sentence, evidence_texts)
+            if offenders:
+                removed.append({
+                    "claim": sentence,
+                    "support": 0.0,
+                    "reason": "angka tidak ada di bukti: "
+                              + ", ".join(item["value"] for item in offenders),
+                })
+            else:
+                survivors.append(sentence)
+        if survivors:
+            kept_lines.append(f"{label}{' '.join(survivors)}")
+        elif label:
+            continue
+    return "\n".join(kept_lines).strip(), removed
+
+
 def _missing_sections(answer_text: str, response_format: str) -> list[str]:
     """Bagian wajib yang tidak muncul di jawaban (C6).
 
@@ -603,6 +674,11 @@ def _drop_unsupported_claims(text: str, evidence_texts: list[str]) -> tuple[str,
     Kalimat yang dibuang dikembalikan agar dapat diaudit (`removed_claims`),
     tidak hilang diam-diam.
     """
+    # Kalimat yang BUKAN klaim (judul bagian, saran praktis, kalimat pendek)
+    # selalu dipertahankan. Hanya klaim yang dinilai, dan hanya klaim yang gagal
+    # yang dibuang -- bersama penanda daftar di depannya agar tidak menyisakan
+    # penomoran yatim seperti "2." tanpa isi.
+    assessable = set(_extract_claims(text))
     kept: list[str] = []
     removed: list[dict] = []
     for line in text.splitlines():
@@ -610,7 +686,6 @@ def _drop_unsupported_claims(text: str, evidence_texts: list[str]) -> tuple[str,
         if not stripped:
             kept.append(line)
             continue
-        # Label bagian dipertahankan apa adanya; yang dinilai isinya.
         label = ""
         body = stripped
         match = _SECTION_LABEL_PREFIX_RE.match(stripped)
@@ -620,13 +695,24 @@ def _drop_unsupported_claims(text: str, evidence_texts: list[str]) -> tuple[str,
         if not body:
             kept.append(line)
             continue
+        # Pertahankan penanda daftar di baris yang isinya lolos.
+        bullet = ""
+        bullet_match = re.match(r"^\s*((?:\d+[.)]|[-•*])\s*)", body)
+        if bullet_match:
+            bullet = bullet_match.group(1)
+            body_wo_bullet = body[bullet_match.end():].strip()
+        else:
+            body_wo_bullet = body
         survivors: list[str] = []
-        for sentence in re.split(r"(?<=[.!?])\s+", body):
+        for sentence in re.split(r"(?<=[.!?])\s+", body_wo_bullet):
             sentence = sentence.strip()
             if not sentence:
                 continue
+            if sentence not in assessable:
+                survivors.append(sentence)
+                continue
             if len(_claim_content_words(sentence)) < _MIN_CLAIM_WORDS:
-                survivors.append(sentence)  # kalimat pendek tanpa klaim hukum
+                survivors.append(sentence)
                 continue
             support = _claim_support(sentence, evidence_texts)
             if support < _CLAIM_THRESHOLD:
@@ -634,7 +720,7 @@ def _drop_unsupported_claims(text: str, evidence_texts: list[str]) -> tuple[str,
             else:
                 survivors.append(sentence)
         if survivors:
-            kept.append(f"{label}{' '.join(survivors)}")
+            kept.append(f"{label}{bullet}{' '.join(survivors)}")
         elif label:
-            continue  # label tanpa isi tidak perlu dipertahankan
+            continue
     return "\n".join(kept).strip(), removed
