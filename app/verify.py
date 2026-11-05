@@ -35,6 +35,56 @@ MIN_CLAIM_WORDS = 3
 _ARTICLE_REF_RE = re.compile(r"\bPasal\s+(\d+[A-Za-z]?)\b", re.IGNORECASE)
 _PARAGRAPH_REF_RE = re.compile(r"\bAyat\s*\(?(\d+)\)?", re.IGNORECASE)
 
+# --- A1: angka dan identitas peraturan -------------------------------------
+# Angka 1-2 digit DULU terbuang oleh `len(token) > 2`, sehingga "40 bulan upah"
+# dan "4 bulan upah" menghasilkan skor identik. Sekarang angka diperiksa sebagai
+# PASANGAN (angka, satuan), bukan token lepas.
+#
+# Kenapa pasangan, bukan token angka saja: isi tabel pasal 40 memuat angka 1..24,
+# sehingga "8 bulan" akan lolos bila hanya dicek keberadaan angka 8 -- padahal
+# untuk masa kerja 3 tahun nilainya 4. Pasangan (8, bulan) mempersempit celah itu.
+#
+# BATAS YANG TETAP ADA (jangan diklaim tertutup):
+#   bukti : "...3 tahun sampai kurang dari 4 tahun sebesar 4 bulan Upah;
+#            7 tahun sampai kurang dari 8 tahun sebesar 8 bulan Upah..."
+#   klaim : "masa kerja 3 tahun sebesar 8 bulan upah"
+#   -> angka 8 DAN satuan "bulan" keduanya ada di bukti, jadi LOLOS.
+#   Menutup ini memerlukan ekstraksi tabel terstruktur atau NLI (ROADMAP F2).
+_NUM_UNIT_RE = re.compile(
+    r"\b(\d+(?:[.,]\d+)?)\s*(bulan|tahun|hari|jam|kali|persen|%|rupiah|orang)\b",
+    re.IGNORECASE)
+_UNIT_CANON = {"%": "persen"}
+# "Nomor 21 Tahun 2017" adalah IDENTITAS PERATURAN, bukan durasi 21 tahun.
+# Tanpa pengecualian ini, "Putusan MK Nomor 21 Tahun 2017" terbaca sebagai
+# pasangan ("21","tahun") dan ditolak sebagai angka yang tidak ada di bukti.
+_NUM_UNIT_SKIP_RE = re.compile(
+    r"\b(?:nomor|no\.?|pasal|ayat|huruf)\s*\(?\s*(\d+(?:[.,]\d+)?)\s*"
+    r"(bulan|tahun|hari|jam|kali|persen|%|rupiah|orang)\b",
+    re.IGNORECASE)
+# "PP 35 Tahun 2021", "UU 6 Tahun 2023", "UU 6/2023": nomor peraturan diikuti
+# kata "Tahun" + tahun 4 digit. Tahun 4 digit membedakannya dari durasi.
+_REGULATION_NUM_RE = re.compile(
+    r"\b(?:(?:undang[- ]undang|uu|peraturan pemerintah|pp|perppu|permenaker|"
+    r"putusan\s+(?:mahkamah\s+konstitusi|mk))\s+)"
+    r"(?:nomor\s+)?(\d+)\s*(?:tahun|/)\s*(\d{4})\b",
+    re.IGNORECASE)
+# Angka yang berdiri sendiri (mis. "Pasal 40", "UU 6/2023") tetap diperiksa
+# keberadaannya sebagai token agar tidak lolos tanpa jejak.
+_NUMBER_TOKEN_RE = re.compile(r"\b\d+(?:[.,]\d+)?\b")
+
+# Identitas peraturan: "UU Nomor 6 Tahun 2023", "PP 35/2021", "Putusan MK 168".
+_REGULATION_RE = re.compile(
+    r"\b(undang[- ]undang|uu|peraturan pemerintah|pp|perppu|permenaker|"
+    r"putusan\s+(?:mahkamah\s+konstitusi|mk))\b"
+    r"[^0-9]{0,20}?(?:nomor\s+)?(\d+)\s*(?:tahun|/)\s*(\d{4})",
+    re.IGNORECASE)
+_REGULATION_CANON = {
+    "undang-undang": "uu", "undang undang": "uu", "uu": "uu",
+    "peraturan pemerintah": "pp", "pp": "pp", "perppu": "perppu",
+    "permenaker": "permenaker",
+    "putusan mahkamah konstitusi": "putusan mk", "putusan mk": "putusan mk",
+}
+
 # Kata yang muncul di hampir semua klaim/bukti sehingga tidak membuktikan apa pun.
 _GENERIC = frozenset("""
 pasal ayat huruf angka nomor tahun berdasarkan menurut bahwa adalah ialah
@@ -131,10 +181,14 @@ def unsupported_article_references(answer_text: str, evidence_texts: list[str]) 
     Menutup celah rekonsiliasi sitasi lama: `citations[]` dibersihkan terhadap
     database, tetapi NARASI dikirim utuh. Model dapat menulis "Pasal 999 ayat
     (7)" di paragraf sambil menyematkan chunk_id yang sah di tag.
+
+    A2: `_PARAGRAPH_REF_RE` tidak mengenali rentang seperti "ayat (1)-(5)", jadi
+    bukti yang menulis "ayat (1)-(5)" tidak pernah mengizinkan kutipan "ayat (3)".
+    `expand_paragraph_refs` menutup itu.
     """
     evidence_text = " ".join(evidence_texts)
     allowed_articles = {m.lower() for m in _ARTICLE_REF_RE.findall(evidence_text)}
-    allowed_paragraphs = {m for m in _PARAGRAPH_REF_RE.findall(evidence_text)}
+    allowed_paragraphs = expand_paragraph_refs(evidence_text)
 
     offenders = []
     for article in _ARTICLE_REF_RE.findall(answer_text):
@@ -144,3 +198,115 @@ def unsupported_article_references(answer_text: str, evidence_texts: list[str]) 
         if paragraph not in allowed_paragraphs:
             offenders.append(f"Ayat ({paragraph})")
     return sorted(set(offenders))
+
+
+_RANGE_RE = re.compile(
+    r"ayat\s*\(?(\d+)\)?\s*(?:-|–|sampai|s\.d\.|hingga)\s*\(?(\d+)\)?", re.IGNORECASE)
+_AYAT_LIST_RE = re.compile(r"ayat\s*\(?(\d+)\)?(?:\s*(?:,|dan|serta|&)\s*\(?(\d+)\)?)?", re.IGNORECASE)
+
+
+def expand_paragraph_refs(text: str) -> set[str]:
+    """Kumpulkan semua nomor ayat yang disebut teks, termasuk RENTANG.
+
+    "ayat (1)-(5)" -> {"1","2","3","4","5"}; "ayat (1) dan (2)" -> {"1","2"}.
+    Tanpa ini, kutipan ayat yang SAH dari chunk dengan `paragraph` rentang
+    ditolak sebagai referensi fiktif (terukur: 28/33 chunk punya `paragraph`
+    yang tidak muncul di `content`).
+    """
+    allowed: set[str] = set()
+    for start, end in _RANGE_RE.findall(text):
+        lo, hi = int(start), int(end)
+        if 0 < lo <= hi and hi - lo <= 50:  # batasi agar "ayat (1)-(9999)" tak meledak
+            allowed |= {str(n) for n in range(lo, hi + 1)}
+    for first, second in _AYAT_LIST_RE.findall(text):
+        if first:
+            allowed.add(first)
+        if second:
+            allowed.add(second)
+    return allowed
+
+
+def extract_number_units(text: str) -> set[tuple[str, str]]:
+    """Pasangan (angka, satuan) yang dinormalisasi: ("40", "bulan").
+
+    Angka yang mengikuti "Nomor"/"No."/"Pasal"/"Ayat"/"Huruf" DIKECUALIKAN:
+    itu identitas peraturan, bukan kuantitas. Tanpa pengecualian ini,
+    "Putusan MK Nomor 21 Tahun 2017" terbaca sebagai durasi 21 tahun.
+    """
+    skipped: set[tuple[str, str]] = set()
+    for number, unit in _NUM_UNIT_SKIP_RE.findall(text):
+        skipped.add((number.replace(",", "."), _UNIT_CANON.get(unit.lower(), unit.lower())))
+    for number, _year in _REGULATION_NUM_RE.findall(text):
+        skipped.add((number.replace(",", "."), "tahun"))
+    pairs: set[tuple[str, str]] = set()
+    for number, unit in _NUM_UNIT_RE.findall(text):
+        canon = _UNIT_CANON.get(unit.lower(), unit.lower())
+        pair = (number.replace(",", "."), canon)
+        if pair in skipped:
+            continue
+        pairs.add(pair)
+    return pairs
+
+
+def extract_regulation_ids(text: str) -> set[tuple[str, str, str]]:
+    """Identitas peraturan: (jenis, nomor, tahun) -> ("uu", "6", "2023")."""
+    ids: set[tuple[str, str, str]] = set()
+    for kind, number, year in _REGULATION_RE.findall(text):
+        key = " ".join(kind.lower().split())
+        canon = _REGULATION_CANON.get(key)
+        if canon:
+            ids.add((canon, number, year))
+    return ids
+
+
+def unsupported_numbers(answer_text: str, evidence_texts: list[str]) -> list[dict]:
+    """Angka bersatuan di klaim yang tidak punya pasangan sama di bukti.
+
+    Menutup K-1: "40 bulan upah" untuk masa kerja 3 tahun sebelumnya terbit
+    sebagai `grounded_answer` tanpa peringatan, karena angka tidak ikut dihitung
+    (`len(token) > 2` membuang semua angka 1-2 digit).
+
+    Yang diperiksa HANYA pasangan (angka, satuan) yang muncul di klaim.
+    Angka tanpa satuan ("Pasal 40") tidak dinilai di sini -- itu tugas
+    `unsupported_article_references`.
+
+    Batas: lihat docstring bagian A1 di atas modul (pemetaan baris tabel).
+    """
+    evidence_pairs: set[tuple[str, str]] = set()
+    for text in evidence_texts:
+        evidence_pairs |= extract_number_units(text)
+    offenders = []
+    for number, unit in extract_number_units(answer_text):
+        if (number, unit) not in evidence_pairs:
+            offenders.append({"value": f"{number} {unit}", "kind": "angka"})
+    return sorted(offenders, key=lambda item: item["value"])
+
+
+def unsupported_regulations(answer_text: str, evidence_texts: list[str],
+                            citation_meta: list[dict] | None = None) -> list[dict]:
+    """Peraturan yang disebut klaim tetapi tidak ada di bukti/sitasi.
+
+    Menutup K-2b: `unsupported_article_references` hanya memeriksa `Pasal` dan
+    `Ayat`, sehingga "UU Nomor 999 Tahun 2099 Pasal 88C" lolos mulus karena
+    kata "undang"/"nomor"/"tahun" ada di `_GENERIC`.
+
+    Bukti yang sah dapat berasal dari dua tempat, keduanya diperiksa:
+      1. teks bukti yang disitasi, dan
+      2. metadata sitasi (`document_type`/`document_number`/`document_year`),
+         karena identitas peraturan biasanya tidak ditulis ulang di isi chunk.
+    """
+    allowed = extract_regulation_ids(" ".join(evidence_texts))
+    for meta in citation_meta or []:
+        kind = str(meta.get("document_type") or "").lower()
+        number = str(meta.get("document_number") or "")
+        year = str(meta.get("document_year") or "")
+        if not (number and year):
+            continue
+        canon = _REGULATION_CANON.get(" ".join(kind.split()))
+        if canon:
+            allowed.add((canon, number, year))
+    offenders = []
+    for kind, number, year in extract_regulation_ids(answer_text):
+        if (kind, number, year) not in allowed:
+            offenders.append({"value": f"{kind.upper()} {number}/{year}", "kind": "peraturan"})
+    return sorted(offenders, key=lambda item: item["value"])

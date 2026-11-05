@@ -48,6 +48,9 @@ CREATE TABLE IF NOT EXISTS messages (
     role TEXT NOT NULL,
     content TEXT NOT NULL,
     citations TEXT,
+    -- A3: klaim yang DIBUANG dari jawaban. Tanpa kolom ini, klaim yang ditolak
+    -- verifikasi hilang tanpa jejak dan tidak dapat diaudit setelah terbit.
+    removed_claims TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 """
@@ -66,6 +69,10 @@ def init_db(db_path: str = DEFAULT_DB_PATH) -> sqlite3.Connection:
     conn.executescript(SCHEMA)
     if "token" not in {row[1] for row in conn.execute("PRAGMA table_info(sessions)")}:
         conn.execute("ALTER TABLE sessions ADD COLUMN token TEXT")
+    # Migrasi A3: DB lama belum punya kolom ini. `CREATE TABLE IF NOT EXISTS`
+    # di SCHEMA tidak menambah kolom pada tabel yang sudah ada.
+    if "removed_claims" not in {row[1] for row in conn.execute("PRAGMA table_info(messages)")}:
+        conn.execute("ALTER TABLE messages ADD COLUMN removed_claims TEXT")
     return conn
 
 

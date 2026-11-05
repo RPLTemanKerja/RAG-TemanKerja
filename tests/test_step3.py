@@ -58,7 +58,11 @@ def main() -> None:
         print("1c) helm K3/history APD abstain; topik baru jelas tetap normal")
 
         def _grounded(prompt, model="x"):
-            assert all(f"[ID: {chunk_id}]" in prompt for chunk_id in PESANGON_IDS), prompt
+            # B5 (2026-11-05): konteks kini dibungkus <korpus id="..."> agar isi
+            # chunk tidak dapat "keluar" dari blok data. Penanda lama "[ID: ...]"
+            # diganti atribut id, jadi tes ini memeriksa bentuk yang baru.
+            assert all(f'id="{chunk_id}"' in prompt for chunk_id in PESANGON_IDS), prompt
+            assert prompt.count("</korpus>") == prompt.count("<korpus "), prompt
             return ("Ringkasan Masalah: PHK dan pesangon.\n"
                     "Dasar Hukum Resmi: Dua sumber pesangon tersedia.\n"
                     "Langkah Konkret: Periksa surat dan masa kerja.\n"
@@ -66,7 +70,17 @@ def main() -> None:
 
         r = generate_grounded_answer(QUESTION, db_path=db, llm_fn=_grounded)
         ids = [c["chunk_id"] for c in r["citations"]]
-        assert r["answer_kind"] == "grounded_answer", r
+        # A3 (2026-11-05): kalimat "Dua sumber pesangon tersedia." TIDAK dinyatakan
+        # di pasal mana pun (support 0.25 < 0.34), sehingga kini DIBUANG dan jawaban
+        # menjadi `grounded_answer_partial`. Sebelumnya gerbang hanya menolak bila
+        # SELURUH klaim lemah, jadi kalimat itu ikut terbit apa adanya.
+        # Jawaban tetap diterbitkan dengan sitasi utuh; yang berubah hanya penanda
+        # bahwa ada klaim dibuang. Asersi ini sengaja menerima kedua bentuk agar
+        # tes tetap menguji hal yang dimaksudkannya: sitasi lengkap & tag terpotong.
+        assert r["answer_kind"] in ("grounded_answer", "grounded_answer_partial"), r
+        if r["answer_kind"] == "grounded_answer_partial":
+            assert [c["claim"] for c in r["removed_claims"]] == ["Dua sumber pesangon tersedia."], r
+            assert "Dua sumber pesangon tersedia" not in r["assistant_message"], r
         assert PESANGON_IDS <= set(ids), ids
         assert all(c["verified_in_corpus"] is True for c in r["citations"]), r
         assert "[CITED_CHUNKS" not in r["assistant_message"], r

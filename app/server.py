@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 import sys
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -25,6 +26,20 @@ DB_PATH = DEFAULT_DB_PATH
 _ANON = "anonymous"
 _STATIC_DIR = Path(__file__).resolve().parent / "static"
 MAX_BODY_SIZE = 64 * 1024
+# B8: batas panjang pesan. Diukur: pesan 62.422 karakter diterima `HTTP 200` dan
+# diteruskan utuh ke tokenisasi + prompt, menaikkan biaya dan latensi tanpa
+# manfaat. Cerita pekerja terlama yang teruji ~500 karakter, jadi 4.000 memberi
+# ruang 8x lipat.
+#
+# CATATAN: ini batas yang dipilih untuk prototipe, BUKAN requirement. Dokumen RPL
+# tidak menetapkan batas input (lihat REQUIREMENTS_AND_DECISIONS D-006/D-011).
+# Angka ini harus dikonfirmasi tim sebelum dianggap final.
+MAX_MESSAGE_CHARS = 4000
+# B8: batas konkurensi panggilan LLM. Setiap panggilan menahan subprocess hingga
+# 60 s x 2 percobaan; tanpa batas, satu klien dapat menghabiskan thread server.
+# Permintaan melebihi batas ditolak jujur (503), bukan digantung.
+MAX_CONCURRENT_LLM = 4
+_LLM_SLOTS = threading.BoundedSemaphore(MAX_CONCURRENT_LLM)
 
 _MIME = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".js": "application/javascript; charset=utf-8", ".json": "application/json; charset=utf-8",
@@ -125,7 +140,7 @@ class ApiHandler(BaseHTTPRequestHandler):
                 if not verify_session_token(DB_PATH, sid, token):
                     return self._send(403, {"error": "Unauthorized session access"})
                 msgs = conn.execute(
-                    "SELECT id, role, content, citations, created_at FROM messages"
+                    "SELECT id, role, content, citations, removed_claims, created_at FROM messages"
                     " WHERE session_id = ? ORDER BY created_at, rowid",
                     (sid,)).fetchall()
             finally:
@@ -136,8 +151,14 @@ class ApiHandler(BaseHTTPRequestHandler):
                     cit = json.loads(m["citations"]) if m["citations"] else None
                 except ValueError:
                     cit = None
+                # A3: klaim yang dibuang tetap dapat diaudit lewat riwayat sesi.
+                try:
+                    removed = json.loads(m["removed_claims"]) if m["removed_claims"] else []
+                except ValueError:
+                    removed = []
                 out.append({"id": m["id"], "role": m["role"], "content": m["content"],
-                            "citations": cit, "created_at": m["created_at"]})
+                            "citations": cit, "removed_claims": removed,
+                            "created_at": m["created_at"]})
             return self._send(200, {"session_id": sid, "messages": out})
         return self._send(404, {"error": "not_found"})
 
@@ -160,6 +181,11 @@ class ApiHandler(BaseHTTPRequestHandler):
         message = payload.get("message")
         if not isinstance(message, str) or not message.strip():
             return self._send(400, {"error": "message_required"})
+        if len(message) > MAX_MESSAGE_CHARS:
+            return self._send(400, {
+                "error": "message_too_long",
+                "max_chars": MAX_MESSAGE_CHARS,
+                "actual_chars": len(message)})
         sid = payload.get("session_id")
         # Sama seperti GET: token hanya dari header, tidak dari body/query.
         session_token = self.headers.get("X-Session-Token")
@@ -180,13 +206,24 @@ class ApiHandler(BaseHTTPRequestHandler):
             requested_format = payload.get("response_format")
             if requested_format is not None and not isinstance(requested_format, str):
                 return self._send(400, {"error": "response_format_must_be_string"})
-            ans = generate_grounded_answer(message, history=history, db_path=DB_PATH,
-                                           response_format=requested_format or "panduan")
+            # B8: batasi konkurensi panggilan provider.
+            if not _LLM_SLOTS.acquire(blocking=False):
+                return self._send(503, {
+                    "error": "capacity_busy",
+                    "detail": "Terlalu banyak permintaan sedang diproses. Coba lagi sesaat.",
+                    "max_concurrent": MAX_CONCURRENT_LLM})
+            try:
+                ans = generate_grounded_answer(message, history=history, db_path=DB_PATH,
+                                               response_format=requested_format or "panduan")
+            finally:
+                _LLM_SLOTS.release()
             with conn:
-                conn.execute("INSERT INTO messages (id, session_id, role, content, citations)"
-                             " VALUES (?, ?, 'assistant', ?, ?)",
+                conn.execute("INSERT INTO messages"
+                             " (id, session_id, role, content, citations, removed_claims)"
+                             " VALUES (?, ?, 'assistant', ?, ?, ?)",
                              (str(uuid.uuid4()), sid, ans["assistant_message"],
-                              json.dumps(ans["citations"], ensure_ascii=False)))
+                              json.dumps(ans["citations"], ensure_ascii=False),
+                              json.dumps(ans.get("removed_claims") or [], ensure_ascii=False)))
         finally:
             conn.close()
         return self._send(200, {"session_id": sid, "session_token": session_token, **ans})
@@ -197,6 +234,12 @@ class ApiHandler(BaseHTTPRequestHandler):
         Consent wajib eksplisit (`consent is True`); tanpa itu `documents.py`
         mengembalikan `consent_required`. Tidak ada pengiriman otomatis ke
         siapa pun -- hasilnya hanya untuk diunduh/dibagikan pengguna sendiri.
+
+        A4: `citations[]` dari klien TIDAK dipercaya. Sebelumnya endpoint ini
+        menerima `verified_in_corpus: true` kiriman klien tanpa satu pun query ke
+        database, sehingga draf bisa memuat "Pasal 999" berlabel "diteruskan dari
+        backend". Sekarang setiap sitasi direkonsiliasi ke `legal_chunks`; ID
+        yang tidak ada atau isi yang tidak cocok ditolak.
         """
         kind = payload.get("kind") or "bipartit"
         facts = payload.get("facts") or {}
@@ -208,7 +251,12 @@ class ApiHandler(BaseHTTPRequestHandler):
             citations = payload.get("citations") or []
             if not isinstance(citations, list):
                 return self._send(400, {"error": "citations_must_be_array"})
-            result = build_bipartite_draft(facts, citations, payload.get("consent") is True)
+            reconciled, rejected = reconcile_citations(DB_PATH, citations)
+            result = build_bipartite_draft(facts, reconciled, payload.get("consent") is True)
+            if rejected:
+                result = {**result,
+                          "rejected_citation_ids": rejected,
+                          "reconciliation": "sitasi wajib cocok dengan korpus (A4)"}
         else:
             return self._send(400, {"error": "unknown_kind"})
         return self._send(200, {"kind": kind, **result})
@@ -216,6 +264,69 @@ class ApiHandler(BaseHTTPRequestHandler):
 
 def make_server(host: str = "127.0.0.1", port: int = 8000) -> ThreadingHTTPServer:
     return ThreadingHTTPServer((host, port), ApiHandler)
+
+
+def reconcile_citations(db_path: str, citations: list) -> tuple[list[dict], list[str]]:
+    """Ganti sitasi kiriman klien dengan data yang BENAR-BENAR ada di korpus (A4).
+
+    Klien tidak dipercaya sama sekali: `verified_in_corpus` dari body diabaikan,
+    dan `content` yang dikirim harus sama dengan isi di database (setelah
+    normalisasi whitespace). Yang dikembalikan adalah metadata dari DB, bukan
+    dari klien, sehingga draf tidak dapat memuat pasal atau kutipan karangan.
+
+    Mengembalikan (sitasi_tersahkan, id_yang_ditolak).
+    """
+    if not citations:
+        return [], []
+    conn = get_db(db_path)
+    try:
+        accepted: list[dict] = []
+        rejected: list[str] = []
+        for item in citations:
+            if not isinstance(item, dict):
+                rejected.append(str(item)[:40])
+                continue
+            cid = item.get("chunk_id")
+            if not isinstance(cid, str) or not cid:
+                rejected.append(str(cid))
+                continue
+            row = conn.execute(
+                "SELECT c.id, c.article, c.paragraph, c.topic, c.content, c.source_url,"
+                " d.title AS document_title, d.type AS document_type,"
+                " d.number AS document_number, d.year AS document_year,"
+                " d.official_url"
+                " FROM legal_chunks c JOIN legal_documents d ON d.id = c.document_id"
+                " WHERE c.id = ?", (cid,)).fetchone()
+            if row is None:
+                rejected.append(cid)
+                continue
+            claimed_content = item.get("content")
+            if isinstance(claimed_content, str) and claimed_content.strip():
+                if " ".join(claimed_content.split()) != " ".join(row["content"].split()):
+                    rejected.append(cid)  # ID sah tetapi kutipan diubah
+                    continue
+            accepted.append({
+                "chunk_id": row["id"],
+                "document_title": row["document_title"],
+                "article": row["article"],
+                "paragraph": row["paragraph"] or "",
+                "topic": row["topic"],
+                "content": row["content"],
+                "official_url": row["official_url"],
+                "source_url": row["source_url"],
+                "document_type": row["document_type"],
+                "document_number": row["document_number"],
+                "document_year": row["document_year"],
+                "version": f"{row['document_type']} {row['document_number']} "
+                           f"{row['document_year']} (identitas dari korpus)",
+                "provenance": (f"korpus terkurasi: {row['official_url']}"
+                               if row["official_url"] else "korpus terkurasi (URL tidak tercatat)"),
+                # Ditandai backend berdasarkan hasil query, bukan klaim klien.
+                "verified_in_corpus": True,
+            })
+        return accepted, rejected
+    finally:
+        conn.close()
 
 
 def ensure_corpus(db_path: str) -> tuple[int, int]:

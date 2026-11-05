@@ -76,14 +76,20 @@ def run(db_path: str) -> None:
     # P2.1 -- klaim yang tidak bersandar pada bukti harus ditolak, meskipun
     # chunk_id yang disitasi SAH. Sebelumnya rekonsiliasi ID saja sudah cukup
     # untuk menerbitkan jawaban "grounded".
+    #
+    # A1 (2026-11-05): kasus ini kini tertangkap LEBIH AWAL oleh verifikasi
+    # identitas peraturan -- "Putusan Mahkamah Konstitusi Nomor 21 Tahun 2017"
+    # tidak ada di sitasi, sehingga ditolak sebagai peraturan fiktif dengan
+    # `answer_kind = "ungrounded_generation"` (bukan lagi `insufficient_evidence`,
+    # karena yang gagal adalah teks jawaban, bukan ketersediaan hukumnya).
     r = generate_grounded_answer(
         "uang kompensasi PKWT saya belum dibayar", db_path=db_path,
         llm_fn=lambda _: ("Ringkasan Masalah: Putusan Mahkamah Konstitusi Nomor 21 Tahun 2017 "
                           "membatalkan seluruh ketentuan kompensasi.\n"
                           "[CITED_CHUNKS: pp35-2021-pasal-15]"))
-    assert r["answer_kind"] == "insufficient_evidence", r
+    assert r["answer_kind"] == "ungrounded_generation", r
     assert r["citations"] == [], r
-    assert "klaim" in r.get("rejected_reason", ""), r
+    assert r.get("rejected_reason"), r
     print("7) klaim tanpa dukungan bukti ditolak meski chunk_id sah")
 
     # P2.2 -- nomor pasal/ayat di NARASI yang tidak ada di bukti harus ditolak.
