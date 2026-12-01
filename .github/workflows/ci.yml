@@ -1,0 +1,61 @@
+name: CI
+
+# C8: tanpa workflow ini, regresi hanya tertangkap bila seseorang ingat
+# menjalankan 11 skrip tes secara manual. Gerbang di sini sama persis dengan
+# yang dijalankan lokal, sehingga "lulus di laptop" dan "lulus di CI" berarti
+# hal yang sama.
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Proyek ini stdlib-only: tidak ada requirements.txt untuk dipasang.
+      # Bila kelak menambah dependensi, tambahkan langkah pip di sini.
+      - name: Verify SQLite FTS5 available
+        run: |
+          python3 -c "import sqlite3; c=sqlite3.connect(':memory:'); c.execute('CREATE VIRTUAL TABLE t USING fts5(x)'); print('FTS5 OK')"
+
+      - name: Compile all sources
+        run: python3 -m py_compile app/*.py tests/*.py scripts/*.py
+
+      - name: Run test suite
+        run: |
+          set -e
+          for t in tests/test_step1.py tests/test_step2.py tests/test_step3.py \
+                   tests/test_step4.py tests/test_step5.py tests/test_step6.py \
+                   tests/test_step7.py tests/test_step8.py tests/test_step9.py \
+                   tests/test_step10.py tests/test_step11.py tests/test_step12.py tests/test_step13.py \
+                   tests/test_documents.py; do
+            echo "::group::$t"
+            python3 "$t"
+            echo "::endgroup::"
+          done
+
+      # Gate memakai HOLDOUT yang dibekukan, bukan dev set. Perubahan pada dev
+      # tidak boleh menaikkan skor gate.
+      - name: RAG gate (holdout)
+        run: python3 scripts/evaluate_rag.py
+
+      # Evaluasi LLM nyata TIDAK dijalankan di CI: butuh kuota provider dan
+      # hasilnya tidak deterministik. Jalankan manual dengan LIVE=1.
+      - name: Live eval skipped
+        run: python3 scripts/evaluate_live_rag.py
