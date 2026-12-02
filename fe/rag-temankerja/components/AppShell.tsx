@@ -1,8 +1,9 @@
 "use client";
+
 import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Menu, User } from "lucide-react";
+import { List, User } from "lucide-react";
 import { BottomNav } from "@/components/BottomNav";
 import { HistoryDrawer } from "@/components/HistoryDrawer";
 
@@ -18,6 +19,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const isHome = pathname === "/";
   const isChat = pathname === "/chat" || pathname.startsWith("/chat/");
+  const showSidebarToggle = isHome || isChat;
   const routeTitle = ROUTE_TITLES[pathname] ?? "Teman Kerja";
 
   return (
@@ -31,27 +33,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="absolute top-[28%] -right-20 md:-right-40 w-32 h-32 md:w-[600px] md:h-[600px] border-[0.5px] border-[#f8c78c] rounded-full" />
       </div>
 
-      <div className="relative z-10 flex flex-col flex-1 w-full max-w-5xl mx-auto px-5 md:px-10 pt-6 md:pt-10 pb-32 md:pb-36">
-        <header className="flex justify-between items-center mb-8 md:mb-12 gap-3">
-          {isChat ? (
-            <div className="flex items-center gap-3">
-              <button type="button" onClick={() => setDrawerOpen(true)} aria-label="Buka riwayat sesi" className="w-10 h-10 rounded-xl bg-white/80 border border-[#cce3e1] flex items-center justify-center text-[#1f7a71] hover:bg-[#e3efee] transition-colors">
-                <Menu size={20} />
+      <div className="relative z-10 flex flex-col flex-1 w-full">
+        <header className="w-full px-5 md:px-10 pt-6 md:pt-10 mb-8 md:mb-12 flex justify-between items-center gap-3">
+          <div className="flex items-center gap-3">
+            {showSidebarToggle && (
+              <button type="button" onClick={() => setDrawerOpen(true)} aria-label="Buka daftar percakapan" className="w-10 h-10 rounded-xl bg-transparent flex items-center justify-center text-[#0F766E] hover:bg-[#e3efee] transition-colors cursor-pointer flex-shrink-0">
+                <List size={22} />
               </button>
+            )}
+            {isChat ? (
               <h1 className="text-lg md:text-xl font-bold text-[#1b365d]">{routeTitle}</h1>
-            </div>
-          ) : (
-            <div className="flex items-center gap-3">
-              {!isHome && (
-                <button type="button" onClick={() => setDrawerOpen(true)} aria-label="Buka riwayat sesi" className="w-10 h-10 rounded-xl bg-white/80 border border-[#cce3e1] flex items-center justify-center text-[#1f7a71] hover:bg-[#e3efee] transition-colors">
-                  <Menu size={20} />
-                </button>
-              )}
+            ) : (
               <Link href="/" className="text-xl md:text-2xl font-bold text-[#1b365d] hover:opacity-80 transition-opacity">
                 {isHome ? "Teman Kerja" : routeTitle}
               </Link>
-            </div>
-          )}
+            )}
+          </div>
 
           <Link href="/login" className="flex items-center gap-2.5 md:gap-3 group" aria-label="Status sesi dan masuk akun">
             <div className="text-right hidden sm:block">
@@ -64,7 +61,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Link>
         </header>
 
-        <main className="flex-1 flex flex-col">{children}</main>
+        <main className="flex-1 flex flex-col w-full max-w-5xl mx-auto px-5 md:px-10 pb-32 md:pb-36">{children}</main>
       </div>
 
       <BottomNav />
