@@ -24,7 +24,7 @@ from urllib.parse import parse_qs, urlsplit
 from app.db import DEFAULT_DB_PATH, create_session, get_db, init_db, verify_session_token
 from app.documents import build_bipartite_draft, build_lbh_summary
 from app.rag import generate_grounded_answer
-from app.retriever import search_law
+from app.retriever import parse_decisions, search_law
 
 DB_PATH = DEFAULT_DB_PATH
 _ANON = "anonymous"
@@ -313,7 +313,8 @@ class ApiHandler(BaseHTTPRequestHandler):
         finally:
             conn.close()
         return self._send(200, {"session_id": sid, "session_token": session_token,
-                                "request_id": request_id, **ans})
+                                "request_id": request_id,
+                                "corpus_fingerprint": corpus_fingerprint(DB_PATH), **ans})
 
     def _handle_draft(self, payload: dict):
         """FR-004 / FR-008: susun draf bipartit atau ringkasan LBH.
@@ -388,6 +389,8 @@ def reconcile_citations(db_path: str, citations: list) -> tuple[list[dict], list
                 continue
             row = conn.execute(
                 "SELECT c.id, c.article, c.paragraph, c.topic, c.content, c.source_url,"
+                " c.verified_at, c.text_version, c.related_decisions,"
+                " c.verification_note, c.content_hash,"
                 " d.title AS document_title, d.type AS document_type,"
                 " d.number AS document_number, d.year AS document_year,"
                 " d.official_url"
@@ -413,8 +416,14 @@ def reconcile_citations(db_path: str, citations: list) -> tuple[list[dict], list
                 "document_type": row["document_type"],
                 "document_number": row["document_number"],
                 "document_year": row["document_year"],
-                "version": f"{row['document_type']} {row['document_number']} "
-                           f"{row['document_year']} (identitas dari korpus)",
+                "version": (row["text_version"] or
+                            f"{row['document_type']} {row['document_number']} "
+                            f"{row['document_year']} (identitas dari korpus)"),
+                "verified_at": row["verified_at"],
+                "text_version": row["text_version"],
+                "related_decisions": parse_decisions(row["related_decisions"]),
+                "verification_note": row["verification_note"],
+                "content_hash": row["content_hash"],
                 "provenance": (f"korpus terkurasi: {row['official_url']}"
                                if row["official_url"] else "korpus terkurasi (URL tidak tercatat)"),
                 # Ditandai backend berdasarkan hasil query, bukan klaim klien.

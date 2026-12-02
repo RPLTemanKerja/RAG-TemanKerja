@@ -382,6 +382,15 @@ def _escape_corpus_text(text: str) -> str:
             .replace("<korpus", r"<\korpus"))
 
 
+def _decisions_block(chunk: dict) -> str:
+    """Putusan/catatan terkait (mis. MK 168/PUU-XXI/2023) sebagai DATA di dalam <korpus>."""
+    decisions = chunk.get("related_decisions") or []
+    if not decisions:
+        return ""
+    joined = " | ".join(_escape_corpus_text(item) for item in decisions)
+    return f"<putusan_terkait>{joined}</putusan_terkait>\n"
+
+
 def _build_prompt(user_message: str, chunks: list[dict], history: list[dict] | None = None,
                   response_format: str = DEFAULT_FORMAT) -> str:
     """Susun prompt dengan konteks yang DIBATASI secara struktural.
@@ -403,6 +412,7 @@ def _build_prompt(user_message: str, chunks: list[dict], history: list[dict] | N
         f"Judul: {_escape_corpus_text(c['document_title'])}\n"
         f"Topik: {_escape_corpus_text(c['topic'])}\n"
         f"Isi: {_escape_corpus_text(c['content'])}\n"
+        f"{_decisions_block(c)}"
         f"</korpus>" for c in chunks)
     summary = _history_summary(history) or "(tidak ada)"
     # B5: pesan pengguna yang dikirim ke model adalah pesan yang SUDAH dibersihkan
@@ -447,7 +457,8 @@ def _document_version(chunk: dict) -> str:
     karena itulah identitas yang tercatat di `legal_documents`. Bila kolom versi
     hasil kurasi sudah tersedia (lihat ROADMAP P0.3), nilai itu yang dipakai.
     """
-    curated = chunk.get("document_version") or chunk.get("version")
+    curated = (chunk.get("text_version") or chunk.get("document_version")
+               or chunk.get("version"))
     if curated:
         return str(curated)
     parts = [chunk.get("document_type"), chunk.get("document_number"),
@@ -504,6 +515,11 @@ def generate_grounded_answer(user_message: str, history: list[dict] = None,
                  # selalu menghasilkan legal_basis kosong (terukur sebelumnya:
                  # legal_basis count: 0 meski sitasi sah).
                  "version": _document_version(c),
+                 "verified_at": c.get("verified_at", ""),
+                 "text_version": c.get("text_version", ""),
+                 "related_decisions": c.get("related_decisions") or [],
+                 "verification_note": c.get("verification_note", ""),
+                 "content_hash": c.get("content_hash", ""),
                  "provenance": _document_provenance(c),
                  # B4: status keberlakuan ikut ke pengguna. Tanpa ini, dokumen
                  # yang sudah dicabut tetap tampak seperti dasar hukum aktif.
@@ -523,7 +539,8 @@ def generate_grounded_answer(user_message: str, history: list[dict] = None,
     # `paragraph` yang tidak muncul di `content`; tanpa ini, kutipan ayat yang
     # SAH ditolak sebagai referensi fiktif.
     evidence_texts = [f"{c['document_title']} {c['topic']} {c['article']} "
-                      f"{c.get('paragraph', '')} {c['content']}" for c in verified]
+                      f"{c.get('paragraph', '')} {c['content']} "
+                      f"{' '.join(c.get('related_decisions') or [])}" for c in verified]
     fake_refs = unsupported_article_references(clean, evidence_texts)
     if fake_refs:
         return {"answer_kind": "insufficient_evidence",

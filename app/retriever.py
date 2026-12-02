@@ -50,6 +50,7 @@ tidak relevan.
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 
@@ -125,6 +126,8 @@ SELECT c.id AS chunk_id, c.document_id, d.title AS document_title,
     d.type AS document_type, d.number AS document_number, d.year AS document_year,
     d.status AS document_status,
     c.article, c.paragraph, c.topic, c.content,
+    c.verified_at, c.text_version, c.related_decisions, c.verification_note,
+    c.content_hash,
     d.official_url, c.source_url,
     bm25(legal_chunks_fts) AS score
 FROM legal_chunks_fts
@@ -317,8 +320,22 @@ def best_segment_relevance(segments: list[list[str]], chunk: dict,
     return max(score for _segment, score in pool)
 
 
+def parse_decisions(raw) -> list[str]:
+    """Daftar putusan terkait dari kolom JSON; aman terhadap data rusak."""
+    if isinstance(raw, list):
+        return [str(item) for item in raw if str(item).strip()]
+    try:
+        value = json.loads(raw or "[]")
+    except (TypeError, ValueError):
+        return []
+    return [str(item) for item in value if str(item).strip()] if isinstance(value, list) else []
+
+
 def _run(conn: sqlite3.Connection, fts_q: str, limit: int) -> list[dict]:
-    return [dict(r) for r in conn.execute(SELECT, (fts_q, limit))]
+    rows = [dict(r) for r in conn.execute(SELECT, (fts_q, limit))]
+    for row in rows:
+        row["related_decisions"] = parse_decisions(row.get("related_decisions"))
+    return rows
 
 
 def search_law(query: str, limit: int = 5, db_path: str = DEFAULT_DB_PATH,
