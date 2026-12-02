@@ -54,9 +54,11 @@ import json
 import os
 import re
 import sqlite3
+from pathlib import Path
 
 from app.cache import corpus_cache, retrieval_cache
 from app.db import DEFAULT_DB_PATH, get_corpus_version, get_db
+from app.embeddings import build_index, reciprocal_rank_fusion, trigram_jaccard
 
 _TOKEN_RE = re.compile(r"[A-Za-z0-9]+")
 
@@ -123,6 +125,12 @@ DOMAIN_GENERIC = frozenset("""
 kerja pekerja buruh perusahaan pengusaha perkara peraturan perjanjian waktu
 """.split())
 
+# P1.2 (pembobotan field BM25) DIUKUR dan TIDAK diterapkan. Sapuan bobot
+# (article, topic, content) pada dev set 25 kasus:
+#   1/1/1  -> MRR@3 0.827 (baseline)      1/3/1 -> 0.827 (netral)
+#   1/5/1, 2/5/1, 0.5/4/1, 8/5/1 -> 0.767 (TURUN)
+# Bobot topic >= 4 menaikkan pasal yang judulnya cocok di atas pasal yang
+# isinya lebih tepat. Tanpa keuntungan terukur, bobot seragam dipertahankan.
 SELECT = """
 SELECT c.id AS chunk_id, c.document_id, d.title AS document_title,
     d.type AS document_type, d.number AS document_number, d.year AS document_year,
@@ -156,7 +164,7 @@ _SAFE_SUFFIXES = ("nya", "lah", "kah", "pun")
 # "pekerjaan" -> "pekerja" akan merusak kueri yang sekarang berhasil.
 _CONDITIONAL_SUFFIXES = ("kan", "an", "i")
 
-_SYNONYMS = {
+_BUILTIN_SYNONYMS = {
     "gaji": ("upah",),
     "dipecat": ("phk",),
     "pecat": ("phk",),
@@ -165,6 +173,21 @@ _SYNONYMS = {
     "thr": ("tunjangan", "hari", "raya"),
     "dirumahkan": ("phk",),
 }
+LEXICON_PATH = Path(__file__).resolve().parent.parent / "data" / "lexicon_id.json"
+
+
+def load_synonyms(path: Path = LEXICON_PATH) -> dict[str, tuple[str, ...]]:
+    """Leksikon dari JSON (data, bukan kode). Gagal baca -> bawaan, tidak crash."""
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8")).get("synonyms", {})
+        loaded = {str(k).lower(): tuple(str(v).lower() for v in vals)
+                  for k, vals in raw.items() if isinstance(vals, list) and vals}
+        return loaded or dict(_BUILTIN_SYNONYMS)
+    except (OSError, ValueError, AttributeError):
+        return dict(_BUILTIN_SYNONYMS)
+
+
+_SYNONYMS = load_synonyms()
 
 
 def stem_token(token: str, vocabulary: set[str] | None = None) -> str:
@@ -188,9 +211,9 @@ def stem_token(token: str, vocabulary: set[str] | None = None) -> str:
     if token not in vocabulary:
         # Leksikon sinonim hanya dipakai bila kata aslinya tidak dikenal korpus,
         # agar tidak menimpa kata yang sudah tepat.
-        for replacement in _SYNONYMS.get(token, ()):
-            if replacement in vocabulary:
-                return replacement
+        replacements = _SYNONYMS.get(token, ())
+        if len(replacements) == 1 and replacements[0] in vocabulary:
+            return replacements[0]
     return token
 
 
@@ -200,8 +223,18 @@ def expand(tokens: list[str], vocabulary: set[str] | None = None) -> list[str]:
     for token in tokens:
         if token == "ump":
             expanded.extend(("upah", "minimum", "provinsi"))
-        else:
-            expanded.append(stem_token(token, vocabulary))
+            continue
+        # Padanan awam -> istilah korpus: semua padanan yang ADA di korpus ikut,
+        # bukan hanya yang pertama (mis. "resign" -> "mengundurkan" + "diri").
+        if vocabulary is not None and token not in vocabulary and token in _SYNONYMS:
+            # SEMUA padanan harus dikenal korpus. Padanan sebagian menyesatkan:
+            # "thr" -> "tunjangan" saja akan menjawab THR dengan pasal tunjangan
+            # tetap, padahal THR tidak ada di korpus.
+            replacements = _SYNONYMS[token]
+            if all(word in vocabulary for word in replacements):
+                expanded.extend(replacements)
+                continue
+        expanded.append(stem_token(token, vocabulary))
     return expanded
 
 
@@ -347,6 +380,72 @@ def parse_decisions(raw) -> list[str]:
     return [str(item) for item in value if str(item).strip()] if isinstance(value, list) else []
 
 
+# --- Hybrid: koreksi ejaan + fusi peringkat (RRF) -------------------------
+# Terukur pada korpus 33 chunk (cosine TF-IDF): "siapa presiden indonesia" -> Pasal 57
+# 0.48 (karena kata "Indonesia" di "bahasa Indonesia"), sedangkan salah ketik yang SAH
+# "pesanggon" -> Pasal 156 hanya 0.17. Cosine tidak dapat memisahkan keduanya, jadi
+# cosine TIDAK dipakai sebagai gerbang penerimaan. Kandidat tetap hanya diterima
+# lewat gerbang relevansi leksikal; sinyal padat hanya (1) memperbaiki ejaan sebelum
+# kueri dijalankan dan (2) menyusun ulang kandidat yang SUDAH lolos gerbang.
+FUZZY_MIN_JACCARD = 0.45
+FUZZY_MIN_LEN = 5
+DENSE_COSINE_FLOOR = 0.10
+RRF_K = 60
+SPARSE_WEIGHT = 1.0
+DENSE_WEIGHT = 0.7
+
+
+def fuzzy_corrections(tokens: list[str], vocabulary) -> dict[str, str]:
+    """Salah ketik -> kata korpus terdekat. Konservatif: kata harus asing bagi korpus,
+    bukan stopword/kata ranah generik, berawalan huruf sama, dan trigram Jaccard
+    >= FUZZY_MIN_JACCARD. Kata yang sudah dikenal korpus TIDAK PERNAH diubah."""
+    corrections: dict[str, str] = {}
+    for token in tokens:
+        if (len(token) < FUZZY_MIN_LEN or token in vocabulary or token in STOPWORDS
+                or token in DOMAIN_GENERIC or token in _SYNONYMS or token.isdigit()):
+            continue
+        best, best_score = None, FUZZY_MIN_JACCARD
+        for word in vocabulary:
+            if len(word) < 4 or word[0] != token[0] or word in STOPWORDS:
+                continue
+            score = trigram_jaccard(token, word)
+            if score > best_score or (score == best_score and best and word < best):
+                best, best_score = word, score
+        if best:
+            corrections[token] = best
+    return corrections
+
+
+def apply_corrections(text: str, corrections: dict[str, str]) -> str:
+    if not corrections:
+        return text
+    return _TOKEN_RE.sub(lambda m: corrections.get(m.group(0).lower(), m.group(0)), text or "")
+
+
+def _hybrid_index(conn: sqlite3.Connection, db_path: str, version: str):
+    def build():
+        docs = [(r["id"], f"{r['article']} {r['topic']} {r['content']}")
+                for r in conn.execute("SELECT id, article, topic, content FROM legal_chunks")]
+        return build_index(docs)
+    return corpus_cache.get_or_build(db_path, version, "hybrid_index", build)
+
+
+def _fuse(selected: list[dict], dense_hits: list[tuple[str, float]]) -> list[dict]:
+    """RRF atas peringkat BM25 (kandidat lolos gerbang) dan peringkat padat."""
+    by_id = {row["chunk_id"]: row for row in selected}
+    sparse = [row["chunk_id"] for row in selected]
+    dense = [cid for cid, cos in dense_hits if cid in by_id and cos >= DENSE_COSINE_FLOOR]
+    scores = reciprocal_rank_fusion([sparse, dense], k=RRF_K,
+                                    weights=[SPARSE_WEIGHT, DENSE_WEIGHT])
+    order = {cid: i for i, cid in enumerate(sparse)}
+    ranked = sorted(selected, key=lambda r: (-scores.get(r["chunk_id"], 0.0),
+                                             order[r["chunk_id"]]))
+    for row in ranked:
+        row["rrf_score"] = round(scores.get(row["chunk_id"], 0.0), 5)
+        row["retrieval_method"] = "hybrid_rrf" if dense else "bm25"
+    return ranked
+
+
 def _run(conn: sqlite3.Connection, fts_q: str, limit: int) -> list[dict]:
     rows = [dict(r) for r in conn.execute(SELECT, (fts_q, limit))]
     for row in rows:
@@ -386,6 +485,9 @@ def search_law(query: str, limit: int = 5, db_path: str = DEFAULT_DB_PATH,
         if cached is not None:
             return cached
         vocabulary = corpus_vocabulary(conn, db_path, corpus_version)
+        corrections = fuzzy_corrections(
+            _content_tokens(expand(sanitize(query or ""), vocabulary)), vocabulary)
+        query = apply_corrections(query or "", corrections)
         tokens = expand(sanitize(query or ""), vocabulary)
         if not tokens:
             return []
@@ -421,10 +523,17 @@ def search_law(query: str, limit: int = 5, db_path: str = DEFAULT_DB_PATH,
             if relevance is None or relevance < relevance_threshold:
                 continue
             row["relevance_score"] = round(relevance, 3)
+            row["retrieval_method"] = "bm25"
             selected.append(row)
-            # Potong SETELAH penyaringan, bukan sebelumnya.
-            if len(selected) >= limit:
-                break
+        # Potong SETELAH penyaringan dan fusi, bukan sebelumnya.
+        if len(selected) > 1:
+            try:
+                dense_hits = _hybrid_index(conn, db_path, corpus_version).search(
+                    " ".join(_content_tokens(tokens)), top_k=pool)
+            except Exception:  # noqa: BLE001 - sinyal padat opsional; BM25 tetap jalan
+                dense_hits = []
+            selected = _fuse(selected, dense_hits)
+        selected = selected[:limit]
         retrieval_cache.set(cache_key, selected)
         return selected
     finally:
