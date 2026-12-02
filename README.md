@@ -21,8 +21,8 @@ diverifikasi.
 | Katalog peraturan | Berjalan | `GET /api/v1/laws` |
 | Riwayat sesi per perangkat | Berjalan | `GET /api/v1/sessions/{id}` |
 | Fallback jujur saat bukti tidak cukup | Berjalan | `answer_kind = insufficient_evidence` |
-| Evaluasi golden set (21 kasus berlabel) | Berjalan | `scripts/evaluate_rag.py` |
-| Draf aduan bipartit & ringkasan LBH | Domain selesai, **belum tersambung ke HTTP** | `app/documents.py` |
+| Evaluasi golden set (40 kasus: 32 dev + 8 holdout beku) | Berjalan | `scripts/evaluate_rag.py` |
+| Draf aduan bipartit & ringkasan LBH | Berjalan + rekonsiliasi DB & consent | `POST /api/v1/documents/draft` |
 | Panel admin, SSO, ekspor `.docx` | **Belum ada** | — |
 
 Rencana lengkap prototype dan product final: [`docs/ROADMAP.md`](docs/ROADMAP.md).
@@ -92,7 +92,7 @@ Buka `http://127.0.0.1:8000/` untuk antarmuka web.
 python3 -m py_compile app/*.py tests/*.py scripts/*.py
 
 # Suite deterministik (tanpa panggilan provider berbayar)
-for t in tests/test_step{1,2,3,4,5,6,7}.py tests/test_documents.py; do python3 "$t"; done
+for t in tests/test_step{1..14}.py tests/test_documents.py; do python3 "$t"; done
 
 # Evaluasi kualitas retrieval & sitasi
 python3 scripts/evaluate_rag.py

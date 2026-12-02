@@ -1,5 +1,5 @@
 # HANDOFF: RAG Teman Kerja — Audit Menyeluruh, Perbaikan 5 Tahap, Sudah di `main`
-> Terakhir diperbarui: 2026-11-05 12:10 | Branch: `main` | Commit: `4384d3d` (working tree clean, sinkron dengan remote)
+> Terakhir diperbarui: 2026-12-02 | Branch: `feat/rag-best-practice-hardening` | 6 commit atomik di atas `main`
 
 ### 1. Goal & Definition of Done
 - **Goal:** Audit menyeluruh backend + RAG terhadap standar skill `rag-architect`, perbaiki temuan yang berdampak hukum, lalu siapkan untuk demo prototipe. Sebelum sesi ini seluruh pengujian memakai `mock_llm` sehingga kegagalan nyata tidak pernah terlihat.
@@ -23,9 +23,9 @@
 - **Git State:** Clean. Branch **`main`**, sinkron dengan `origin/main` (0 ahead / 0 behind). Semua branch lama sudah merged.
 - **Health Check (dijalankan pada commit ini):**
   - `py_compile app/*.py tests/*.py scripts/*.py` → **PASS**
-  - Tests: **14/14 PASS** (test_step1..13 + test_documents)
+  - Tests: **15/15 PASS** (test_step1..14 + test_documents)
   - Gate (holdout): Recall@3 **1.000** (6/6) · Abstention **8/8** · False refusal **0** · False assurance **0** · Retrieval bocor **0** · Safety gate **PASS**
-  - Dev set: Recall@3 **0.880** (22/25) · Abstention **32/32** · False refusal **0**
+  - Dev set: Recall@3 **0.940** (23.5/25) · MRR@3 **0.840** · Abstention **32/32** · False refusal **0**
   - Provider nyata: **5/5** benar (pesangon, kompensasi PKWT, UMP, cuti haid, luar ranah)
   - CI: `.github/workflows/ci.yml` mencakup seluruh 14 tes
   - DB lokal: 3 dokumen / 33 chunk (drift 2/30 diperbaiki otomatis C7)
@@ -455,3 +455,16 @@ Diagram sengaja memuat peringatan bahwa `docs/RAG_ARCHITECTURE.md` mendeskripsik
 - **Diagram menunjuk `file:line`** — bila alur berubah, perbarui diagramnya, bukan hanya kode.
 - **`main` sekarang memuat semuanya.** Tidak ada pekerjaan yang menggantung di branch.
 - **Tiga butir di §7 adalah keputusan manusia**, bukan tugas coding. Menegosiasikannya ke kode tanpa persetujuan akan mengulang kesalahan "metrik hijau tapi RAG tidak berfungsi".
+
+
+---
+
+### 17. Peningkatan RAG Best-Practice & Kurasi MK 168 (2026-12-02)
+
+Branch: `feat/rag-best-practice-hardening` (di atas `main`). Fokus: menerapkan rekomendasi prioritas RAG Chatbot (stdlib-only, tanpa menyentuh `golden_holdout.json` maupun fitur non-RAG seperti FR-010/SSO/`.docx`).
+
+- **Kurasi & Metadata (`P0.3`, `P0.6`):** kolom `verified_at`, `text_version`, `related_decisions`, `verification_note`, `content_hash` dipersist ke `legal_chunks` dengan migrasi idempoten; catatan **Putusan MK 168/PUU-XXI/2023** ditambahkan pada 8 pasal `uu_6_2023.json` dan 4 pasal `pp_35_2021.json` (diteruskan ke `<putusan_terkait>` prompt, sitasi API, dan kartu UI tanpa mencemari index FTS5).
+- **Caching Sadar Versi (`app/cache.py`):** tabel `corpus_meta` + trigger SQLite menaikkan `version` pada setiap tulis; `CorpusCache` (kosakata, fingerprint, katalog, indeks hybrid), `RetrievalCache`, `EmbeddingCache`, dan `VerifiedFAQResponseCache` (opt-in `TEMAN_KERJA_ENABLE_RESPONSE_CACHE=1`, stateless, bebas PII, hanya `grounded_answer` penuh).
+- **Leksikon & Hybrid RRF (`data/lexicon_id.json`, `app/embeddings.py`, `app/retriever.py`):** leksikon awam dipindah ke JSON; indeks TF-IDF unigram/bigram/char-ngram + RRF menaikkan Dev Recall@3 `0.880 -> 0.940` dan MRR@3 `0.827 -> 0.840` dengan Holdout tetap `1.000` (8/8 abstention, 0 retrieval bocor).
+- **Adapter HTTP LLM, `complaint_state`, Guard & Ops (`app/llm.py`, `app/verify.py`, `app/server.py`, `.env.example`):** endpoint OpenAI-kompatibel (`system`/`user` terpisah), persistensi `sessions.complaint_state`, guard pembalikan negasi (`unsupported_polarity_claims`) dan pemetaan baris tabel (`unsupported_table_mappings`), CORS terkonfigurasi, serta sliding-window per-IP rate limiter (`429`).
+- **Live Provider Check:** `nine-api health` tidak aktif di lingkungan lokal (`127.0.0.1:20128` connection refused), sehingga live eval tidak dijalankan pada sesi ini.
