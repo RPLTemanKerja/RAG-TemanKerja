@@ -30,8 +30,23 @@ CREATE TABLE IF NOT EXISTS legal_chunks (
     paragraph TEXT NOT NULL DEFAULT '',
     topic TEXT NOT NULL,
     content TEXT NOT NULL,
-    source_url TEXT
+    source_url TEXT,
+    -- P0.3: metadata kurasi dipersist agar tidak hilang di runtime. Semua kolom
+    -- memiliki DEFAULT supaya INSERT lama (7 kolom) tetap valid.
+    verified_at TEXT NOT NULL DEFAULT '',
+    text_version TEXT NOT NULL DEFAULT '',
+    related_decisions TEXT NOT NULL DEFAULT '[]',
+    verification_note TEXT NOT NULL DEFAULT '',
+    content_hash TEXT NOT NULL DEFAULT ''
 );
+-- Penghitung versi korpus: dinaikkan oleh trigger pada SETIAP tulis ke
+-- legal_chunks/legal_documents, dari koneksi mana pun. Dipakai sebagai kunci
+-- invalidasi cache (PRAGMA data_version tidak cocok: ia per-koneksi).
+CREATE TABLE IF NOT EXISTS corpus_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+INSERT OR IGNORE INTO corpus_meta (key, value) VALUES ('version', '1');
 CREATE VIRTUAL TABLE IF NOT EXISTS legal_chunks_fts USING fts5(
     chunk_id UNINDEXED, article, topic, content
 );
@@ -43,14 +58,26 @@ CREATE VIRTUAL TABLE IF NOT EXISTS legal_chunks_fts USING fts5(
 CREATE TRIGGER IF NOT EXISTS legal_chunks_ai AFTER INSERT ON legal_chunks BEGIN
     INSERT INTO legal_chunks_fts (chunk_id, article, topic, content)
     VALUES (new.id, new.article, new.topic, new.content);
+    UPDATE corpus_meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key = 'version';
 END;
 CREATE TRIGGER IF NOT EXISTS legal_chunks_ad AFTER DELETE ON legal_chunks BEGIN
     DELETE FROM legal_chunks_fts WHERE chunk_id = old.id;
+    UPDATE corpus_meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key = 'version';
 END;
 CREATE TRIGGER IF NOT EXISTS legal_chunks_au AFTER UPDATE ON legal_chunks BEGIN
     DELETE FROM legal_chunks_fts WHERE chunk_id = old.id;
     INSERT INTO legal_chunks_fts (chunk_id, article, topic, content)
     VALUES (new.id, new.article, new.topic, new.content);
+    UPDATE corpus_meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key = 'version';
+END;
+CREATE TRIGGER IF NOT EXISTS legal_documents_ai AFTER INSERT ON legal_documents BEGIN
+    UPDATE corpus_meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key = 'version';
+END;
+CREATE TRIGGER IF NOT EXISTS legal_documents_ad AFTER DELETE ON legal_documents BEGIN
+    UPDATE corpus_meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key = 'version';
+END;
+CREATE TRIGGER IF NOT EXISTS legal_documents_au AFTER UPDATE ON legal_documents BEGIN
+    UPDATE corpus_meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key = 'version';
 END;
 CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY,
@@ -90,7 +117,32 @@ def init_db(db_path: str = DEFAULT_DB_PATH) -> sqlite3.Connection:
     # di SCHEMA tidak menambah kolom pada tabel yang sudah ada.
     if "removed_claims" not in {row[1] for row in conn.execute("PRAGMA table_info(messages)")}:
         conn.execute("ALTER TABLE messages ADD COLUMN removed_claims TEXT")
+    # Migrasi P0.3: kolom metadata kurasi untuk DB lama.
+    chunk_cols = {row[1] for row in conn.execute("PRAGMA table_info(legal_chunks)")}
+    for name, ddl in _CHUNK_MIGRATIONS:
+        if name not in chunk_cols:
+            conn.execute(f"ALTER TABLE legal_chunks ADD COLUMN {name} {ddl}")
+    conn.execute("INSERT OR IGNORE INTO corpus_meta (key, value) VALUES ('version', '1')")
+    conn.commit()
     return conn
+
+
+_CHUNK_MIGRATIONS = (
+    ("verified_at", "TEXT NOT NULL DEFAULT ''"),
+    ("text_version", "TEXT NOT NULL DEFAULT ''"),
+    ("related_decisions", "TEXT NOT NULL DEFAULT '[]'"),
+    ("verification_note", "TEXT NOT NULL DEFAULT ''"),
+    ("content_hash", "TEXT NOT NULL DEFAULT ''"),
+)
+
+
+def get_corpus_version(conn: sqlite3.Connection) -> str:
+    """Versi korpus saat ini (O(1)); "0" bila tabel belum ada."""
+    try:
+        row = conn.execute("SELECT value FROM corpus_meta WHERE key = 'version'").fetchone()
+    except sqlite3.Error:
+        return "0"
+    return str(row[0]) if row else "0"
 
 
 def create_session(db_path: str = DEFAULT_DB_PATH, session_id: str | None = None,

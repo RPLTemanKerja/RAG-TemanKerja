@@ -5,6 +5,7 @@ Usage: python3 scripts/seed_corpus.py [db_path]
 Seeds every data/seeds/*.json file (sorted by name).
 """
 
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -16,6 +17,11 @@ from app.db import get_db, init_db  # noqa: E402
 
 SEED_DIR = ROOT / "data" / "seeds"
 DEFAULT_DB_PATH = str(ROOT / "data" / "teman_kerja.db")
+
+
+def _content_hash(chunk: dict) -> str:
+    raw = f"{chunk['article']}|{chunk.get('paragraph', '')}|{chunk['content']}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
 
 def _seed_one(conn, payload: dict) -> int:
@@ -30,10 +36,14 @@ def _seed_one(conn, payload: dict) -> int:
     conn.execute("DELETE FROM legal_chunks WHERE document_id = ?", (doc["id"],))
     conn.executemany(
         "INSERT INTO legal_chunks"
-        " (id, document_id, article, paragraph, topic, content, source_url)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?)",
+        " (id, document_id, article, paragraph, topic, content, source_url,"
+        " verified_at, text_version, related_decisions, verification_note, content_hash)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [(c["chunk_id"], doc["id"], c["article"], c.get("paragraph", ""),
-          c["topic"], c["content"], c["source_url"]) for c in chunks],
+          c["topic"], c["content"], c["source_url"],
+          c.get("verified_at", ""), c.get("text_version", ""),
+          json.dumps(c.get("related_decisions") or [], ensure_ascii=False),
+          c.get("verification_note", ""), _content_hash(c)) for c in chunks],
     )
     return len(chunks)
 

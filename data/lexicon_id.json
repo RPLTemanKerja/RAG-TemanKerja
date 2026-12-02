@@ -1,0 +1,23 @@
+{
+  "_catatan": "Leksikon bahasa awam -> istilah korpus (ROADMAP P1.3). Hanya dipakai bila kata asli TIDAK ada di kosakata korpus, dan hanya padanan yang ADA di korpus yang dipakai. Tambah entri tanpa mengubah kode; ukur ulang dengan scripts/evaluate_rag.py --dev.",
+  "synonyms": {
+    "gaji": ["upah"],
+    "dipecat": ["phk"],
+    "pecat": ["phk"],
+    "karyawan": ["pekerja"],
+    "kontrak": ["pkwt"],
+    "dirumahkan": ["phk"],
+    "thr": ["tunjangan", "hari", "raya"],
+    "resign": ["mengundurkan", "diri"],
+    "outsourcing": ["alih", "daya"],
+    "tka": ["tenaga", "kerja", "asing"],
+    "umr": ["upah", "minimum"],
+    "umk": ["upah", "minimum"],
+    "bolos": ["mangkir"],
+    "mens": ["haid"],
+    "menstruasi": ["haid"],
+    "probation": ["percobaan"],
+    "upmk": ["penghargaan", "masa", "kerja"],
+    "uph": ["penggantian", "hak"]
+  }
+}

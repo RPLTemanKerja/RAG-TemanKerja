@@ -37,6 +37,7 @@ uploads/
 data/*
 !data/seeds/
 !data/seeds/**
+!data/lexicon_id.json
 
 # OS & IDE
 .DS_Store

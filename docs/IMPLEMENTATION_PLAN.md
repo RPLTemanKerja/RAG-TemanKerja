@@ -122,7 +122,8 @@ Podcast, TTS, YouTube/audio ingestion, knowledge graph chat-memory, multi-agent 
 
 | Tahap | Status awal | Bukti |
 |---|---|---|
-| P0–P7 | **Belum diverifikasi dari repo** | Dokumen percakapan hanya menjelaskan rancangan; audit diperlukan |
+| P0–P4, P6–P7 (RAG Chatbot) | **Done (prototipe)** | 15/15 tes PASS (`test_step1..14` + `test_documents`), Holdout Recall@3 `1.000`, Dev Recall@3 `0.940`, metadata kurasi + MK 168/PUU-XXI/2023, cache sadar versi, hybrid RRF, HTTP LLM adapter, `complaint_state`, guard negasi/tabel, rate limit |
+| P5 (FR-010 Panel Admin Web), NFR-001 (SSO), NFR-003 (`.docx`) | **Deferred / Team Decision** | Di luar slice RAG Chatbot; seeding via CLI `scripts/seed_corpus.py` tersedia |
 
 **Cara update:** isi status `Not started / In progress / Done / Blocked`, tanggal, PR/commit/test report. Jangan memasukkan status Done hanya karena tertulis di plan.
 
