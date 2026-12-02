@@ -51,10 +51,12 @@ tidak relevan.
 from __future__ import annotations
 
 import json
+import os
 import re
 import sqlite3
 
-from app.db import DEFAULT_DB_PATH, get_db
+from app.cache import corpus_cache, retrieval_cache
+from app.db import DEFAULT_DB_PATH, get_corpus_version, get_db
 
 _TOKEN_RE = re.compile(r"[A-Za-z0-9]+")
 
@@ -214,12 +216,26 @@ def _chunk_words(chunk: dict) -> set[str]:
     return set(_TOKEN_RE.findall(haystack))
 
 
-def corpus_vocabulary(conn: sqlite3.Connection) -> set[str]:
-    """Kosakata seluruh korpus, dipakai untuk mengenali kata yang 'dikenal'."""
+def _build_vocabulary(conn: sqlite3.Connection) -> set[str]:
     vocab: set[str] = set()
     for row in conn.execute("SELECT content, topic, article FROM legal_chunks"):
         vocab |= _chunk_words(dict(row))
     return vocab
+
+
+def corpus_vocabulary(conn: sqlite3.Connection, db_path: str | None = None,
+                      version: str | None = None) -> set[str] | frozenset[str]:
+    """Kosakata seluruh korpus, dipakai untuk mengenali kata yang 'dikenal'.
+
+    Dengan `db_path`, hasil di-cache per versi korpus (B-6: sebelumnya full table
+    scan di SETIAP kueri). Versi berubah pada tulis apa pun -> kosakata dibangun ulang.
+    """
+    if db_path is None:
+        return _build_vocabulary(conn)
+    version = version if version is not None else get_corpus_version(conn)
+    # frozenset: tidak dapat dimutasi pemanggil, jadi aman dibagi tanpa disalin.
+    return corpus_cache.get_or_build(db_path, version, "vocabulary",
+                                     lambda: frozenset(_build_vocabulary(conn)))
 
 
 _SEGMENT_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|,\s*|\s+\b(?:dan|tetapi|tapi|namun|sedangkan)\b\s+")
@@ -361,7 +377,15 @@ def search_law(query: str, limit: int = 5, db_path: str = DEFAULT_DB_PATH,
     try:
         # Kosakata dibutuhkan SEBELUM tokenisasi agar stemming kondisional bisa
         # memeriksa apakah bentuk dasar hasil pemangkasan ada di korpus.
-        vocabulary = corpus_vocabulary(conn)
+        corpus_version = get_corpus_version(conn)
+        # Kunci memuat parameter yang dapat berubah saat uji/eksperimen.
+        cache_key = (os.path.abspath(db_path), corpus_version,
+                     " ".join((query or "").lower().split()), limit,
+                     relevance_threshold, score_ceiling, REVOKED_POLICY)
+        cached = retrieval_cache.get(cache_key)
+        if cached is not None:
+            return cached
+        vocabulary = corpus_vocabulary(conn, db_path, corpus_version)
         tokens = expand(sanitize(query or ""), vocabulary)
         if not tokens:
             return []
@@ -401,6 +425,7 @@ def search_law(query: str, limit: int = 5, db_path: str = DEFAULT_DB_PATH,
             # Potong SETELAH penyaringan, bukan sebelumnya.
             if len(selected) >= limit:
                 break
+        retrieval_cache.set(cache_key, selected)
         return selected
     finally:
         conn.close()

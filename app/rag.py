@@ -11,6 +11,8 @@ import os
 import re
 import subprocess
 
+from app import cache as _cache
+from app.db import get_corpus_version, get_db
 from app.retriever import DOMAIN_GENERIC, STOPWORDS as _RAG_STOPWORDS, search_law
 from app.retriever import expand as _expand_tokens
 from app.retriever import sanitize as _sanitize_query
@@ -476,7 +478,45 @@ def _document_provenance(chunk: dict) -> str:
     return f"korpus terkurasi: {url}" if url else "korpus terkurasi (URL tidak tercatat)"
 
 
+def _faq_cache_key(user_message: str, history, db_path: str, llm_fn,
+                   response_format: str):
+    """Kunci cache jawaban, atau None bila permintaan ini TIDAK boleh memakai cache.
+
+    llm_fn kustom (mock uji) selalu melewati cache agar uji dan evaluator tetap
+    deterministik dan tidak tercemar jawaban tersimpan.
+    """
+    if llm_fn is not None or not _cache.response_cache_enabled():
+        return None
+    if not _cache.is_eligible_query_for_faq_cache(user_message, history):
+        return None
+    effective = response_format if response_format in FORMATS else DEFAULT_FORMAT
+    try:
+        conn = get_db(db_path)
+        try:
+            version = get_corpus_version(conn)
+        finally:
+            conn.close()
+    except Exception:  # noqa: BLE001 - tanpa versi korpus, jangan pakai cache
+        return None
+    return _cache.faq_key(db_path, version, MODEL, effective, user_message)
+
+
 def generate_grounded_answer(user_message: str, history: list[dict] = None,
+                              db_path: str = "data/teman_kerja.db",
+                              llm_fn=None, response_format: str = DEFAULT_FORMAT) -> dict:
+    faq_key = _faq_cache_key(user_message, history, db_path, llm_fn, response_format)
+    if faq_key is not None:
+        hit = _cache.faq_get(faq_key)
+        if hit is not None:
+            return hit
+    result = _generate_grounded_answer(user_message, history, db_path, llm_fn,
+                                       response_format)
+    if faq_key is not None and _cache.is_eligible_result_for_faq_cache(result):
+        _cache.faq_set(faq_key, result)
+    return result
+
+
+def _generate_grounded_answer(user_message: str, history: list[dict] = None,
                               db_path: str = "data/teman_kerja.db",
                               llm_fn=None, response_format: str = DEFAULT_FORMAT) -> dict:
     needs_clarification = _needs_clarification(user_message)

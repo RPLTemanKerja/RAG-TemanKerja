@@ -21,7 +21,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from urllib.parse import parse_qs, urlsplit
 
-from app.db import DEFAULT_DB_PATH, create_session, get_db, init_db, verify_session_token
+from app.cache import corpus_cache
+from app.db import (DEFAULT_DB_PATH, create_session, get_corpus_version, get_db, init_db,
+                    verify_session_token)
 from app.documents import build_bipartite_draft, build_lbh_summary
 from app.rag import generate_grounded_answer
 from app.retriever import parse_decisions, search_law
@@ -65,23 +67,29 @@ def configure_logging(level: int = logging.INFO) -> None:
     ACCESS_LOG.propagate = False
 
 
+def _compute_fingerprint(conn) -> str:
+    digest = hashlib.sha256()
+    for row in conn.execute("SELECT id, article, content FROM legal_chunks ORDER BY id"):
+        digest.update(f"{row[0]}|{row[1]}|{row[2]}".encode("utf-8"))
+    return digest.hexdigest()[:16]
+
+
 def corpus_fingerprint(db_path: str) -> str:
     """Hash isi korpus (C4): menjawab "korpus versi apa yang menjawab ini?".
 
     Tanpa ini, jawaban lama tidak dapat direproduksi setelah korpus berubah,
     dan pertanyaan "apakah jawaban ini dibuat sebelum pasal X diperbaiki?"
-    tidak punya jawaban.
+    tidak punya jawaban. Di-cache per versi korpus: sebelumnya setiap request
+    chat menghitung ulang hash seluruh chunk.
     """
     try:
         conn = get_db(db_path)
     except sqlite3.Error:
         return "unavailable"
     try:
-        digest = hashlib.sha256()
-        for row in conn.execute(
-                "SELECT id, article, content FROM legal_chunks ORDER BY id"):
-            digest.update(f"{row[0]}|{row[1]}|{row[2]}".encode("utf-8"))
-        return digest.hexdigest()[:16]
+        version = get_corpus_version(conn)
+        return corpus_cache.get_or_build(db_path, version, "fingerprint",
+                                         lambda: _compute_fingerprint(conn))
     except sqlite3.Error:
         return "unavailable"
     finally:
@@ -178,10 +186,13 @@ class ApiHandler(BaseHTTPRequestHandler):
         if path == "/api/v1/laws":
             conn = get_db(DB_PATH)
             try:
-                rows = conn.execute(
-                    "SELECT id, title, type, number, year, official_url, status"
-                    " FROM legal_documents ORDER BY year, number").fetchall()
-                return self._send(200, [dict(r) for r in rows])
+                def _catalog():
+                    return [dict(r) for r in conn.execute(
+                        "SELECT id, title, type, number, year, official_url, status"
+                        " FROM legal_documents ORDER BY year, number").fetchall()]
+                catalog = corpus_cache.get_or_build(
+                    DB_PATH, get_corpus_version(conn), "laws_catalog", _catalog)
+                return self._send(200, [dict(item) for item in catalog])
             finally:
                 conn.close()
         if path.startswith("/api/v1/sessions/"):
@@ -294,6 +305,7 @@ class ApiHandler(BaseHTTPRequestHandler):
                 chunk_ids=[c.get("chunk_id") for c in ans.get("citations") or []],
                 removed_claim_count=len(ans.get("removed_claims") or []),
                 needs_clarification=bool(ans.get("needs_clarification")),
+                cache_hit=bool(ans.get("cache_hit", False)),
                 response_format=ans.get("response_format"),
                 corpus_fingerprint=corpus_fingerprint(DB_PATH),
                 history_turns=len(history),
