@@ -7,6 +7,7 @@ path to FastAPI + Uvicorn when OpenAPI specs / async router needed.
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import logging
 import os
@@ -15,6 +16,7 @@ import threading
 import time
 import sys
 import uuid
+from collections import defaultdict, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 # Add project root to sys.path so direct execution `python3 app/server.py` works
@@ -46,6 +48,48 @@ MAX_MESSAGE_CHARS = 4000
 # Permintaan melebihi batas ditolak jujur (503), bukan digantung.
 MAX_CONCURRENT_LLM = 4
 _LLM_SLOTS = threading.BoundedSemaphore(MAX_CONCURRENT_LLM)
+
+
+class RateLimiter:
+    """Sliding-window per-IP rate limiter (B-1). Default 60 RPM via env var."""
+
+    def __init__(self, window_seconds: float = 60.0) -> None:
+        self.window_seconds = window_seconds
+        self._hits: dict[str, deque[float]] = defaultdict(deque)
+        self._lock = threading.Lock()
+
+    def allow(self, key: str, limit: int) -> tuple[bool, int]:
+        if limit <= 0:
+            return True, 0
+        now = time.monotonic()
+        cutoff = now - self.window_seconds
+        with self._lock:
+            q = self._hits[key]
+            while q and q[0] < cutoff:
+                q.popleft()
+            if len(q) >= limit:
+                retry_after = max(1, int(self.window_seconds - (now - q[0])) + 1)
+                return False, retry_after
+            q.append(now)
+            return True, 0
+
+    def reset(self) -> None:
+        with self._lock:
+            self._hits.clear()
+
+
+_RATE_LIMITER = RateLimiter()
+
+
+def reset_rate_limiter() -> None:
+    _RATE_LIMITER.reset()
+
+
+def _rate_limit_rpm() -> int:
+    try:
+        return int(os.environ.get("TEMAN_KERJA_RATE_LIMIT_RPM", "60"))
+    except ValueError:
+        return 60
 
 _MIME = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".js": "application/javascript; charset=utf-8", ".json": "application/json; charset=utf-8",
@@ -121,7 +165,7 @@ class ApiHandler(BaseHTTPRequestHandler):
 
     # -- helpers ---------------------------------------------------------
     def _cors(self):
-        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Origin", os.environ.get("TEMAN_KERJA_CORS_ORIGIN", "*"))
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Session-Token")
 
@@ -238,6 +282,19 @@ class ApiHandler(BaseHTTPRequestHandler):
         path, _ = self._path()
         if path not in ("/api/v1/chat", "/api/v1/documents/draft"):
             return self._send(404, {"error": "not_found"})
+        client_ip = self.client_address[0] if self.client_address else "unknown"
+        allowed, retry_after = _RATE_LIMITER.allow(client_ip, _rate_limit_rpm())
+        if not allowed:
+            body = json.dumps({"error": "rate_limit_exceeded", "retry_after": retry_after},
+                              ensure_ascii=False).encode("utf-8")
+            self.send_response(429)
+            self._cors()
+            self.send_header("Retry-After", str(retry_after))
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
@@ -271,6 +328,12 @@ class ApiHandler(BaseHTTPRequestHandler):
                        for r in conn.execute(
                            "SELECT role, content FROM messages WHERE session_id = ?"
                            " ORDER BY created_at, rowid", (sid,))]
+            row_st = conn.execute(
+                "SELECT complaint_state FROM sessions WHERE id = ?", (sid,)).fetchone()
+            try:
+                complaint_state = json.loads(row_st["complaint_state"]) if row_st and row_st["complaint_state"] else {}
+            except (ValueError, TypeError):
+                complaint_state = {}
             requested_format = payload.get("response_format")
             if requested_format is not None and not isinstance(requested_format, str):
                 return self._send(400, {"error": "response_format_must_be_string"})
@@ -281,8 +344,11 @@ class ApiHandler(BaseHTTPRequestHandler):
                     "detail": "Terlalu banyak permintaan sedang diproses. Coba lagi sesaat.",
                     "max_concurrent": MAX_CONCURRENT_LLM})
             try:
-                ans = generate_grounded_answer(message, history=history, db_path=DB_PATH,
-                                               response_format=requested_format or "panduan")
+                kwargs = {"history": history, "db_path": DB_PATH,
+                          "response_format": requested_format or "panduan"}
+                if "complaint_state" in inspect.signature(generate_grounded_answer).parameters:
+                    kwargs["complaint_state"] = complaint_state
+                ans = generate_grounded_answer(message, **kwargs)
             except Exception:  # noqa: BLE001 - apa pun yang gagal harus tercatat
                 # B-9: pesan pengguna dan balasannya disimpan dalam SATU transaksi.
                 # Sebelumnya pesan user di-commit lebih dulu, sehingga kegagalan
@@ -322,6 +388,9 @@ class ApiHandler(BaseHTTPRequestHandler):
                              (str(uuid.uuid4()), sid, ans["assistant_message"],
                               json.dumps(ans["citations"], ensure_ascii=False),
                               json.dumps(ans.get("removed_claims") or [], ensure_ascii=False)))
+                if "complaint_state" in ans:
+                    conn.execute("UPDATE sessions SET complaint_state = ? WHERE id = ?",
+                                 (json.dumps(ans["complaint_state"], ensure_ascii=False), sid))
         finally:
             conn.close()
         return self._send(200, {"session_id": sid, "session_token": session_token,

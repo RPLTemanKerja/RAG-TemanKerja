@@ -429,3 +429,112 @@ def unsupported_regulations(answer_text: str, evidence_texts: list[str],
         if (kind, number, year) not in allowed:
             offenders.append({"value": f"{kind.upper()} {number}/{year}", "kind": "peraturan"})
     return sorted(offenders, key=lambda item: item["value"])
+
+
+# --- Polarity / negation guard & table-row tenure->multiplier guard ---------
+_POLARITY_PAIRS = (
+    (re.compile(r"\b(?:tidak\s+wajib|bukan\s+wajib|tidak\s+perlu\s+membayar|tidak\s+harus)\b", re.IGNORECASE),
+     re.compile(r"\bwajib\b", re.IGNORECASE)),
+    (re.compile(r"\btidak\s+berhak\b", re.IGNORECASE),
+     re.compile(r"\bberhak\b", re.IGNORECASE)),
+    (re.compile(r"\btidak\s+dilarang\b", re.IGNORECASE),
+     re.compile(r"\bdilarang\b", re.IGNORECASE)),
+)
+_CORE_LEGAL_NOUNS = frozenset({
+    "pesangon", "kompensasi", "upah", "lembur", "cuti", "phk",
+    "pengusaha", "pekerja", "buruh", "upmk", "uph", "bipartit",
+})
+
+
+def unsupported_polarity_claims(answer_text: str, evidence_texts: list[str]) -> list[dict]:
+    """Deteksi pembalikan negasi (mis. 'tidak wajib' padahal bukti 'wajib').
+
+    Jika bukti memang memuat frasa negasi yang sama (mis. Pasal 81 'tidak wajib
+    bekerja' atau Pasal 58 'tidak dapat mensyaratkan'), klaim tetap LOLOS.
+    """
+    joined_evidence = " ".join(evidence_texts)
+    evidence_words = set(_TOKEN_RE.findall(joined_evidence.lower()))
+    offenders: list[dict] = []
+    for sentence in extract_claims(answer_text):
+        claim_words = _content_words(sentence) | (
+            set(_TOKEN_RE.findall(sentence.lower())) & _CORE_LEGAL_NOUNS
+        )
+        if len(claim_words) < 2:
+            continue
+        for neg_re, pos_re in _POLARITY_PAIRS:
+            if not neg_re.search(sentence):
+                continue
+            if any(neg_re.search(ev) for ev in evidence_texts):
+                continue
+            if pos_re.search(joined_evidence) and len(claim_words & evidence_words) >= 2:
+                offenders.append({
+                    "claim": sentence,
+                    "support": 0.0,
+                    "reason": "pembalikan negasi tidak didukung bukti",
+                })
+                break
+    return offenders
+
+
+_RULE_RANGE_RE = re.compile(
+    r"(\d+)\s+tahun\s+sampai\s+kurang\s+dari\s+(\d+)\s+tahun\s+sebesar\s+(\d+)\s+bulan\s+upah",
+    re.IGNORECASE,
+)
+_RULE_LT1_RE = re.compile(
+    r"kurang\s+dari\s+1\s+tahun\s+sebesar\s+1\s+bulan\s+upah",
+    re.IGNORECASE,
+)
+_RULE_GE_RE = re.compile(
+    r"(\d+)\s+tahun\s+atau\s+lebih\s+sebesar\s+(\d+)\s+bulan\s+upah",
+    re.IGNORECASE,
+)
+_CLAIM_TENURE_YR_RE = re.compile(r"(?:masa\s+kerja\s+)?(\d+)\s+tahun\b", re.IGNORECASE)
+_CLAIM_MULT_RE = re.compile(
+    r"(?:sebesar|dibayarkan|berhak\s+atas)\s+(\d+(?:[.,]\d+)?)\s+bulan\s+upah\b",
+    re.IGNORECASE,
+)
+
+
+def _extract_tenure_rules(evidence_texts: list[str]) -> list[tuple[int, int, float]]:
+    rules: list[tuple[int, int, float]] = []
+    joined = " ".join(evidence_texts)
+    if _RULE_LT1_RE.search(joined):
+        rules.append((0, 1, 1.0))
+    for lo, hi, mult in _RULE_RANGE_RE.findall(joined):
+        rules.append((int(lo), int(hi), float(mult)))
+    for lo, mult in _RULE_GE_RE.findall(joined):
+        rules.append((int(lo), 999, float(mult)))
+    return rules
+
+
+def unsupported_table_mappings(answer_text: str, evidence_texts: list[str]) -> list[dict]:
+    """Deteksi salah pemetaan baris tabel masa kerja -> pengali bulan upah."""
+    rules = _extract_tenure_rules(evidence_texts)
+    if len(rules) < 3:
+        return []
+    joined = " ".join(evidence_texts).lower()
+    has_half = ("0,5" in joined or "0.5" in joined)
+    offenders: list[dict] = []
+    for sentence in extract_claims(answer_text):
+        tenures = _CLAIM_TENURE_YR_RE.findall(sentence)
+        mults = _CLAIM_MULT_RE.findall(sentence)
+        if len(tenures) != 1 or len(mults) != 1:
+            continue
+        years = int(tenures[0])
+        claimed = float(mults[0].replace(",", "."))
+        matched_mults = [m for lo, hi, m in rules if lo <= years < hi]
+        if not matched_mults:
+            continue
+        allowed = set(matched_mults)
+        if has_half:
+            allowed |= {0.5 * m for m in matched_mults}
+        if any(tok in sentence.lower() for tok in ("total", "gabungan", "ditambah")):
+            if len(matched_mults) >= 2:
+                allowed.add(sum(matched_mults))
+        if not any(abs(claimed - a) < 1e-6 for a in allowed):
+            offenders.append({
+                "claim": sentence,
+                "support": 0.0,
+                "reason": "pemetaan baris tabel masa kerja tidak cocok dengan bukti",
+            })
+    return offenders
