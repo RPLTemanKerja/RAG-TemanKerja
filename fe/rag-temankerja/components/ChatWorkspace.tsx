@@ -22,7 +22,7 @@ function buildPreviewAssistantReply(suffix: string): ChatMessage {
     id: `preview-${suffix}`,
     role: "assistant",
     isPreviewPlaceholder: true,
-    content: "Pratinjau UI Tahap 1: Alur navigasi dan ruang chat sudah aktif. Koneksi ke backend RAG (/api/v1/chat) beserta verifikasi sitasi pasal akan disambungkan pada Tahap 3.",
+    content: "Alur navigasi dan ruang chat sudah aktif. Koneksi ke backend RAG beserta verifikasi sitasi pasal akan disambungkan kemudian.",
   };
 }
 
@@ -64,7 +64,6 @@ function ChatWorkspaceInner({ initialQuery }: { initialQuery: string }) {
   return (
     <div className="flex flex-col flex-1 w-full max-w-3xl mx-auto">
       <div className="flex items-center justify-between gap-2 mb-4">
-        <span className="inline-flex items-center rounded-full bg-[#e3efee] px-3 py-1 text-xs font-medium text-[#1f7a71]">Pratinjau UI Tahap 1 · Mode Anonim</span>
         {messages.length > 0 && (
           <button type="button" onClick={handleReset} className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1f7a71] hover:underline cursor-pointer">
             <RotateCcw size={14} />
