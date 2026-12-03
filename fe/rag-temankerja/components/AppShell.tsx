@@ -17,12 +17,12 @@ const ROUTE_TITLES: Record<string, string> = {
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || "/";
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const isStandaloneAuth = pathname === "/login" || pathname === "/daftar";
-  if (isStandaloneAuth) {
+  const isStandaloneScreen = pathname === "/" || pathname === "/login" || pathname === "/daftar";
+  if (isStandaloneScreen) {
     return <>{children}</>;
   }
 
-  const isHome = pathname === "/";
+  const isHome = pathname === "/home";
   const isChat = pathname === "/chat" || pathname.startsWith("/chat/");
   const isRegulasi = pathname === "/regulasi";
   const showSidebarToggle = isHome || isChat;
@@ -52,7 +52,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {isChat ? (
               <h1 className="text-lg md:text-xl font-bold text-[#1b365d]">{routeTitle}</h1>
             ) : (
-              <Link href="/" className={`text-xl md:text-2xl font-bold hover:opacity-80 transition-opacity ${ isRegulasi ? "text-white" : "text-[#1b365d]" }`}>{isHome ? "Teman Kerja" : routeTitle}</Link>
+              <Link href="/home" className={`text-xl md:text-2xl font-bold hover:opacity-80 transition-opacity ${ isRegulasi ? "text-white" : "text-[#1b365d]" }`}>{isHome ? "Teman Kerja" : routeTitle}</Link>
             )}
           </div>
 

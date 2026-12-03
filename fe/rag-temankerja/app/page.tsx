@@ -1,55 +1,49 @@
-"use client";
-import React, { useState } from "react";
+import React from "react";
+import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { ArrowUp, BookOpen, MessageCircle } from "lucide-react";
-import { DEFAULT_TOPIC_PROMPTS } from "@/lib/navigation";
+import { BookOpen, MessageCircleQuestion } from "lucide-react";
 
-export default function HomePage() {
-  const router = useRouter();
-  const [query, setQuery] = useState("");
-  const launchChat = (promptText: string) => {
-    const trimmed = promptText.trim();
-    if (!trimmed) {
-      router.push("/chat");
-      return;
-    }
-    router.push(`/chat?q=${encodeURIComponent(trimmed)}`);
-  };
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!query.trim()) return;
-    launchChat(query);
-  };
-
+export default function WelcomePage() {
   return (
-    <div className="flex flex-col flex-1 justify-between">
-      <section className="text-center mt-4 md:mt-10 mb-10 md:mb-14">
-        <h2 className="text-2xl md:text-4xl lg:text-5xl font-medium text-[#243d5c] leading-snug md:leading-tight">Halo pekerja, apa yang <br /> bisa saya bantu hari ini?</h2>
-      </section>
+    <div className="relative min-h-screen bg-[#FDFDFD] text-[#243d5c] overflow-hidden flex flex-col items-center justify-center px-6 py-12 font-sans">
+      <div className="pointer-events-none fixed inset-0 overflow-hidden z-0">
+        <div className="absolute top-12 -left-32 md:-top-24 md:-left-28 w-72 h-72 md:w-[520px] md:h-[520px] bg-[#aed9d4] rounded-full mix-blend-multiply filter blur-2xl md:blur-[100px] opacity-85" />
+        <div className="absolute top-28 -left-10 md:top-36 md:-left-16 w-44 h-44 md:w-80 md:h-80 border-[0.5px] border-[#0F766E]/40 rounded-full" />
+        <div className="absolute top-52 -left-16 md:top-60 md:-left-20 w-36 h-36 md:w-72 md:h-72 border-[0.5px] border-[#0F766E]/35 rounded-full" />
 
-      <section className="w-full max-w-3xl mx-auto space-y-6 mt-auto">
-        <form onSubmit={handleSubmit} className="flex items-center gap-3 md:gap-4">
-          <div className="flex-1 bg-[#e7edf2] rounded-full px-5 md:px-7 py-3.5 md:py-4 shadow-sm">
-            <input type="text" placeholder="Mulai konsultasi ..." value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Tulis pertanyaan konsultasi ketenagakerjaan" className="w-full bg-transparent border-none outline-none text-[#243d5c] placeholder-slate-400 text-sm md:text-base"/>
-          </div>
-          <button type="submit" aria-label="Kirim ke ruang konsultasi" className="w-12 h-12 md:w-14 md:h-14 bg-[#e7edf2] rounded-full flex items-center justify-center text-[#5a7184] hover:bg-[#d6e0e8] transition-colors flex-shrink-0 shadow-sm cursor-pointer">
-            <ArrowUp size={22} />
-          </button>
-        </form>
+        <div className="absolute top-[42%] -right-24 md:-right-40 w-64 h-64 md:w-[560px] md:h-[560px] bg-[#fde3ba] rounded-full mix-blend-multiply filter blur-2xl md:blur-[110px] opacity-85" />
+        <div className="absolute top-[42%] -right-12 md:-right-20 w-44 h-44 md:w-[420px] md:h-[420px] border-[0.5px] border-[#f8c78c] rounded-full" />
+        <div className="absolute top-[30%] -right-20 md:-right-32 w-36 h-36 md:w-[500px] md:h-[500px] border-[0.5px] border-[#f8c78c] rounded-full" />
+      </div>
 
-        <div>
-          <p className="text-sm md:text-base text-[#243d5c] mb-3 ml-1 md:text-center">Atau tentukan keluhanmu</p>
-          <div className="flex gap-2 md:justify-center overflow-x-auto">
-            {DEFAULT_TOPIC_PROMPTS.map((topic) => (
-              <button key={topic} type="button" onClick={() => launchChat(topic)} className="w-full bg-[#e3efee] text-[#1f7a71] text-xs md:text-sm font-medium px-4 md:px-6 py-3 rounded-xl md:rounded-2xl hover:bg-[#d1e6e4] transition-colors cursor-pointer">
-                {topic}
-              </button>
-            ))}
-          </div>
+      <div className="relative z-10 w-full max-w-md flex flex-col items-center text-center space-y-8">
+        <h1 className="text-2xl md:text-3xl font-medium text-[#1b365d] leading-snug">
+          Kenali <span className="font-bold">Hak Kerja</span> dengan<br />Tanya <span className="font-bold">Teman Kerja</span>
+        </h1>
+
+        <div aria-label="Logo Teman Kerja" className="relative w-28 h-28 md:w-32 md:h-32 rounded-[2rem] bg-white shadow-xl overflow-hidden flex items-center justify-center p-2">
+          <Image src="/logo.webp" alt="Logo Teman Kerja" fill priority sizes="(max-width: 768px) 112px, 128px" className="object-contain p-2"/>
         </div>
-      </section>
+
+        <p className="text-sm md:text-base text-[#243d5c]/85 leading-relaxed max-w-xs md:max-w-sm">Jawaban sesuai undang-undang ketenagakerjaan, lengkap dengan sumbernya</p>
+
+        <div className="w-full grid grid-cols-2 gap-3.5 md:gap-4 pt-2">
+          <Link href="/regulasi" className="flex items-center gap-3 rounded-2xl bg-white/95 border border-slate-100 px-4 py-4 shadow-md hover:shadow-lg hover:border-[#1f7a71]/30 transition-all text-left">
+            <BookOpen size={24} className="text-slate-500 flex-shrink-0" strokeWidth={1.75}/>
+            <span className="text-xs md:text-sm font-medium text-slate-600 leading-snug">Cari Referensi Hukum</span>
+          </Link>
+
+          <Link href="/home" className="flex items-center gap-3 rounded-2xl bg-white/95 border border-slate-100 px-4 py-4 shadow-md hover:shadow-lg hover:border-[#1f7a71]/30 transition-all text-left">
+            <MessageCircleQuestion size={24} className="text-slate-500 flex-shrink-0" strokeWidth={1.75}/>
+            <span className="text-xs md:text-sm font-medium text-slate-600 leading-snug">Mulai Konsultasi</span>
+          </Link>
+        </div>
+
+        <p className="text-xs md:text-sm text-[#1b365d] pt-2">
+          Sudah memiliki akun?{" "}
+          <Link href="/login" className="underline font-semibold hover:opacity-80">Masuk</Link>
+        </p>
+      </div>
     </div>
   );
 }
