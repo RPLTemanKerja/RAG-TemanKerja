@@ -12,7 +12,7 @@ export const BOTTOM_NAV_ITEMS: BottomNavItem[] = [
   { id: "laws", label: "Regulasi", href: "/regulasi", icon: "laws", matchPrefixes: ["/regulasi"], },
   { id: "home", label: "Beranda", href: "/", icon: "home", matchPrefixes: ["/"], },
   { id: "chat", label: "Chatbot", href: "/chat", icon: "chat", matchPrefixes: ["/chat"], },
-  { id: "auth", label: "Masuk", href: "/login", icon: "auth", matchPrefixes: ["/login"], },
+  { id: "auth", label: "Akun", href: "/akun", icon: "auth", matchPrefixes: ["/akun"], },
 ];
 
 export const DEFAULT_TOPIC_PROMPTS: string[] = [

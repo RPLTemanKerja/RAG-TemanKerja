@@ -11,12 +11,17 @@ const ROUTE_TITLES: Record<string, string> = {
   "/chat": "Chat baru",
   "/regulasi": "Katalog Regulasi",
   "/pengaturan": "Pengaturan",
-  "/login": "Akun & Sesi",
+  "/akun": "Akun & Sesi",
 };
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || "/";
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const isStandaloneAuth = pathname === "/login" || pathname === "/daftar";
+  if (isStandaloneAuth) {
+    return <>{children}</>;
+  }
+
   const isHome = pathname === "/";
   const isChat = pathname === "/chat" || pathname.startsWith("/chat/");
   const isRegulasi = pathname === "/regulasi";
@@ -51,7 +56,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             )}
           </div>
 
-          <Link href="/login" className="flex items-center gap-2.5 md:gap-3 group" aria-label="Status sesi dan masuk akun">
+          <Link href="/akun" className="flex items-center gap-2.5 md:gap-3 group" aria-label="Status sesi dan akun">
             <div className="text-right hidden sm:block">
               <p className={`text-[11px] ${ isRegulasi ? "text-white/75" : "text-slate-500" }`}>Mode saat ini</p>
               <p className={`text-sm font-semibold group-hover:underline ${ isRegulasi ? "text-white" : "text-[#1f7a71]" }`}>Tamu (Anonim)</p>
