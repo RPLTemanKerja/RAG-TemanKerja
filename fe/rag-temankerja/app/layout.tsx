@@ -14,9 +14,13 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Teman Kerja — Konsultasi Ketenagakerjaan",
+  title: "Teman Kerja",
   description:
     "Asisten informasi hukum ketenagakerjaan Indonesia berbasis regulasi terverifikasi, draf aduan, dan rujukan LBH.",
+  icons: {
+    icon: [{ url: "/logo.webp", type: "image/webp" }],
+    apple: "/logo.webp",
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

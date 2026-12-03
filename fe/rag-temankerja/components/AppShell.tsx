@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { List, User } from "lucide-react";
 import { BottomNav } from "@/components/BottomNav";
+import { ChatHeaderProvider, useChatHeader } from "@/components/ChatHeaderContext";
 import { HistoryDrawer } from "@/components/HistoryDrawer";
 
 const ROUTE_TITLES: Record<string, string> = {
@@ -14,9 +15,10 @@ const ROUTE_TITLES: Record<string, string> = {
   "/akun": "Akun & Sesi",
 };
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+function AppShellContent({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || "/";
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const { chatTitle } = useChatHeader();
   const isStandaloneScreen = pathname === "/" || pathname === "/login" || pathname === "/daftar";
   if (isStandaloneScreen) {
     return <>{children}</>;
@@ -26,7 +28,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isChat = pathname === "/chat" || pathname.startsWith("/chat/");
   const isRegulasi = pathname === "/regulasi";
   const showSidebarToggle = isHome || isChat;
-  const routeTitle = ROUTE_TITLES[pathname] ?? "Teman Kerja";
+  const routeTitle = isChat ? chatTitle : (ROUTE_TITLES[pathname] ?? "Teman Kerja");
 
   return (
     <div className={`relative min-h-screen overflow-x-hidden flex flex-col font-sans w-full ${ isRegulasi ? "bg-gradient-to-b from-[#1f756c] via-[#539e95] to-[#d0e7e4] text-white" : "bg-[#FDFDFD] text-[#243d5c]" }`}>
@@ -74,5 +76,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <HistoryDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
     </div>
+  );
+}
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  return (
+    <ChatHeaderProvider>
+      <AppShellContent>{children}</AppShellContent>
+    </ChatHeaderProvider>
   );
 }
